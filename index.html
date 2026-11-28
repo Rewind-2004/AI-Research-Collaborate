@@ -1,0 +1,159 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Research Compass</title>
+<meta name="description" content="Research Compass: review research code plans from six perspectives before an AI assistant writes them, then track decisions as a branching research map.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@100..125,400..800&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header class="top">
+  <div class="bar">
+    <a class="brand" href="#tool"><svg viewBox="0 0 26 26" aria-hidden="true"><circle cx="13" cy="13" r="11" fill="none" stroke="currentColor" stroke-width="2.5"/><path d="M13 5 16 13 13 21 10 13Z" fill="#ff6c0c"/><circle cx="13" cy="13" r="2" fill="currentColor"/></svg>Research Compass</a>
+    <nav aria-label="Sections"><a href="#tool">Review</a><a href="#map">Research map</a><a href="#playbook">Playbook</a><a href="#evidence">Evidence</a><a href="#proposal">Proposal</a></nav>
+  </div>
+</header>
+
+<main>
+<section class="band rule" id="tool">
+  <div class="in">
+    <h1>Check your research code plan before AI writes it</h1>
+    <p class="lede">Describe the project and how you will know the code is right. The review looks at it from six perspectives, points out what you may have missed, and lays out alternatives with their trade-offs. You choose the path.</p>
+    <p class="mode"><span class="dot" id="modeDot"></span><span id="modeText">Reviews use a built-in checklist (no AI backend connected).</span></p>
+
+    <div class="tool">
+      <form class="panel" id="form" novalidate>
+        <label for="f-title">Project name</label>
+        <input id="f-title" maxlength="90" required>
+        <label for="f-question">Research question <span class="hint">what you want to learn</span></label>
+        <textarea id="f-question" maxlength="600" required></textarea>
+        <label for="f-plan">What the code must do <span class="hint">inputs, steps, outputs</span></label>
+        <textarea id="f-plan" maxlength="900" required></textarea>
+        <label for="f-check">How you will know it is right <span class="hint">this unlocks the review</span></label>
+        <textarea id="f-check" maxlength="700" required></textarea>
+        <label for="f-stage">Stage</label>
+        <select id="f-stage">
+          <option value="explore">Exploring an idea, code may be thrown away</option>
+          <option value="prototype">Prototype that may grow</option>
+          <option value="paper">Analysis behind a paper</option>
+          <option value="tool">Tool other labs will use</option>
+        </select>
+        <label for="f-exp">Your software experience</label>
+        <select id="f-exp">
+          <option value="new">Mostly scripts, new to tests and version control</option>
+          <option value="some">Use git, have written a few tests</option>
+          <option value="solid">Comfortable with packaging, CI and code review</option>
+        </select>
+        <div class="gate">
+          <p>The review stays locked until you have written your plan and how you will check it. Deciding how to verify results before code exists is the habit that matters most when AI writes the code.</p>
+          <div class="chips" id="chips"></div>
+        </div>
+        <div class="row">
+          <button type="submit" class="go" id="reviewBtn">Review my plan</button>
+          <button type="button" id="clearBtn">Start blank</button>
+        </div>
+        <p class="status" id="formStatus" role="status"></p>
+      </form>
+
+      <div id="review" aria-live="polite">
+        <div class="revhead"><h2 id="revTitle">Six-lens review</h2><span class="tag" id="revTag"></span></div>
+        <ul class="lenses" id="lenses"></ul>
+        <div class="legend"><span><i style="background:var(--acc)"></i>Blind spot</span><span><i style="border:3px solid var(--acc)"></i>Watch</span><span><i style="background:var(--ink)"></i>Covered</span></div>
+      </div>
+    </div>
+
+    <div class="stage" style="margin-top:36px">
+      <div>
+        <h2>Do these first</h2>
+        <ol class="recs" id="recs"></ol>
+        <div class="row"><button type="button" class="small" id="copyPlan">Copy plan as Markdown</button><span class="status" id="copyStatus" role="status"></span></div>
+      </div>
+      <div>
+        <h2>Ways to build it</h2>
+        <p class="note" style="margin-top:8px">Each option lists what it assumes and what it costs. Choosing one adds it to your research map.</p>
+      </div>
+    </div>
+    <div class="opts" id="opts"></div>
+  </div>
+</section>
+
+<section class="band rule" id="map">
+  <div class="in">
+    <h2>Research map</h2>
+    <p class="lede">Every choice is a station. Record what happened, then ask for next steps: suggestions use the whole path so far, so earlier decisions and results shape later advice. Try two branches side by side when the answer is unclear.</p>
+    <div class="mapwrap">
+      <div class="mapbox scroll" id="mapBox"><svg id="mapSvg" role="img" aria-label="Branching research map"></svg></div>
+      <div class="panel detail" id="detail"></div>
+    </div>
+    <div class="row"><button type="button" class="small" id="resetMap">Reset to example</button><span class="note" id="mapNote"></span></div>
+  </div>
+</section>
+
+<section class="band rule" id="why">
+  <div class="in">
+    <h2>AI amplifies the habits you bring to it</h2>
+    <div class="cols3">
+      <article><h3>Opportunity</h3><p>PhD students, postdocs and faculty can now build software that used to need a dedicated engineer, which opens research that was out of reach before.</p></article>
+      <article><h3>Risk</h3><p>Fast code generation multiplies whatever practices are missing. Without tests, versioning and review, hidden bugs, security holes and technical debt pile up quickly. Easy code calls for more rigor, not less.</p></article>
+      <article><h3>Vibe coding still has a place</h3><p>Loose, conversational coding is good for ideas, prototypes and learning. The stage decides how much process is worth it, so this site scales its advice to the stage you choose.</p></article>
+    </div>
+  </div>
+</section>
+
+<section class="band rule" id="playbook">
+  <div class="in">
+    <h2>Playbook by research stage</h2>
+    <p class="lede">Short checklists and copy-ready prompts. Ticks are saved in this browser only.</p>
+    <div class="tabs" role="tablist" id="tabs"></div>
+    <div class="stage" id="stagePane"></div>
+  </div>
+</section>
+
+<section class="band rule" id="evidence">
+  <div class="in">
+    <h2>Recommendations should rest on measurements</h2>
+    <p class="lede">These are the studies we plan to run so the advice above is evidence-based. None has results yet; this table is the design for discussion.</p>
+    <div class="scroll">
+    <table class="stack">
+      <thead><tr><th>Study</th><th>Question</th><th>Setup</th><th>What we measure</th><th>Status</th></tr></thead>
+      <tbody id="studies"></tbody>
+    </table>
+    </div>
+    <p class="note">Shared dataset: a suite of small scientific coding tasks (curve fitting, numerical integration, data cleaning, simulation), each with a written spec and hidden tests with known answers, released for others to reuse.</p>
+  </div>
+</section>
+
+<section class="band rule" id="proposal">
+  <div class="in">
+    <h2>From our proposal to this site</h2>
+    <p class="lede">How can we help scientists use AI coding tools productively without first becoming professional software engineers? The workflow runs in four steps, and the table tracks each promised outcome.</p>
+    <div class="flow">
+      <div><b>1</b><h3>Describe and verify</h3><p>State the plan and how correctness will be checked before any code is written.</p></div>
+      <div><b>2</b><h3>Six lenses</h3><p>Blind spots in validity, testing, reproducibility, reliability, security and alternatives.</p></div>
+      <div><b>3</b><h3>Choose a path</h3><p>Options with assumptions and trade-offs. The researcher decides.</p></div>
+      <div><b>4</b><h3>Branch and learn</h3><p>Results feed back into the map and the next suggestions.</p></div>
+    </div>
+    <div class="scroll">
+    <table class="stack">
+      <thead><tr><th>Proposal outcome</th><th>Where it lives</th><th>Status</th></tr></thead>
+      <tbody id="outcomes"></tbody>
+    </table>
+    </div>
+    <p class="note">Hosted on GitHub Pages as plain HTML, CSS and JavaScript with no build step, so it can grow into a campus resource alongside the Schmidt Academy for Software Engineering.</p>
+  </div>
+</section>
+</main>
+
+<footer class="band">
+  <div class="in">
+    <p>Research Compass, a draft by Yuehan Luo for the AI best practices for software development project. Prototype for team discussion; advice is a starting point, not a substitute for a code review.</p>
+  </div>
+</footer>
+
+<script src="script.js"></script>
+</body>
+</html>

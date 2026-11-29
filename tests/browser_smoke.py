@@ -62,7 +62,7 @@ def exercise(browser, origin):
     page.locator("#ai-key").fill(TOKEN)
     page.locator("#ai-verify").check()
     page.locator("#run-review").click()
-    expect(page.locator("#ai-review-result")).to_contain_text("second pass")
+    expect(page.locator("#ai-review-result")).to_contain_text(review["actions"][0])
     assert len(calls) == 2 and "draft" in calls[-1]
     page.get_by_role("button", name="Choose this approach").first.click()
     expect(page.locator("#selected-title")).to_have_text("Compare reference implementation")

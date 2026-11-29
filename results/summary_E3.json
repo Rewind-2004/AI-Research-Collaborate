@@ -1,0 +1,60 @@
+{
+ "pass_rate": {
+  "B": {
+   "long": 0.45,
+   "short": 0.5
+  },
+  "C": {
+   "long": 0.45,
+   "short": 0.417
+  }
+ },
+ "tests": {
+  "B": {
+   "n": 60.0,
+   "rate_a": 0.5,
+   "rate_b": 0.45,
+   "b_only": 7.0,
+   "a_only": 10.0,
+   "p": 0.6291
+  },
+  "C": {
+   "n": 60.0,
+   "rate_a": 0.4167,
+   "rate_b": 0.45,
+   "b_only": 2.0,
+   "a_only": 0.0,
+   "p": 0.5
+  }
+ },
+ "cost": [
+  {
+   "length": "long",
+   "workflow": "B",
+   "in_tokens": 489.0,
+   "out_tokens": 516.0,
+   "seconds": 72.0
+  },
+  {
+   "length": "long",
+   "workflow": "C",
+   "in_tokens": 3327.0,
+   "out_tokens": 771.0,
+   "seconds": 218.0
+  },
+  {
+   "length": "short",
+   "workflow": "B",
+   "in_tokens": 361.0,
+   "out_tokens": 334.0,
+   "seconds": 42.0
+  },
+  {
+   "length": "short",
+   "workflow": "C",
+   "in_tokens": 2778.0,
+   "out_tokens": 366.0,
+   "seconds": 78.0
+  }
+ ]
+}

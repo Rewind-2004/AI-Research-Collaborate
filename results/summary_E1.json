@@ -1,0 +1,82 @@
+{
+ "pass_rate": {
+  "ds1000": {
+   "A": 0.25,
+   "B": 0.25,
+   "C": 0.05
+  },
+  "humaneval+": {
+   "A": 0.833,
+   "B": 0.733,
+   "C": 0.817
+  },
+  "all": {
+   "A": 0.542,
+   "B": 0.492,
+   "C": 0.433
+  }
+ },
+ "tests": {
+  "B vs A": {
+   "n": 120.0,
+   "rate_a": 0.5417,
+   "rate_b": 0.4917,
+   "b_only": 9.0,
+   "a_only": 15.0,
+   "p": 0.3075
+  },
+  "C vs A": {
+   "n": 120.0,
+   "rate_a": 0.5417,
+   "rate_b": 0.4333,
+   "b_only": 1.0,
+   "a_only": 14.0,
+   "p": 0.001
+  },
+  "C vs B": {
+   "n": 120.0,
+   "rate_a": 0.4917,
+   "rate_b": 0.4333,
+   "b_only": 9.0,
+   "a_only": 16.0,
+   "p": 0.2295
+  }
+ },
+ "cost": {
+  "A": {
+   "in_tokens": 292.9,
+   "out_tokens": 149.6,
+   "seconds": 29.9,
+   "n_calls": 1.0
+  },
+  "B": {
+   "in_tokens": 360.9,
+   "out_tokens": 340.4,
+   "seconds": 43.6,
+   "n_calls": 1.0
+  },
+  "C": {
+   "in_tokens": 2948.1,
+   "out_tokens": 475.6,
+   "seconds": 95.4,
+   "n_calls": 6.0
+  }
+ },
+ "review": {
+  "fixed a failing draft": 1,
+  "broke a passing draft": 14,
+  "kept passing": 51,
+  "kept failing": 54
+ },
+ "no_issue": 0.96,
+ "agree": {
+  "A": 0.85,
+  "B": 0.75,
+  "C": 0.9
+ },
+ "ds_recreates_data": {
+  "A": 0.267,
+  "B": 0.3,
+  "C": 0.75
+ }
+}

@@ -14,6 +14,8 @@ The minute case has 1 + 4.5 = 5.5 V·min, or 330 V·s. The negative-signal case 
 
 ## Run it
 
+The public evaluator also checks duplicate and descending times, one sample, unsupported units, and non-finite values in either column. The JSON strings `NaN`, `Infinity` and `-Infinity` encode numerical edge cases. The evaluator converts them to Python floats before calling the candidate.
+
 From the repository root, run the reference against the included fixtures:
 
     python benchmarks/time-series-integration/check.py

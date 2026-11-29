@@ -18,18 +18,35 @@
 <main>
   <section class="band" id="tool">
     <div class="in">
-      <h1>Give your AI coding task a checkable finish</h1>
-      <p class="lede">Define one research-code task, agree on how to test it, and keep a record another researcher can rerun.</p>
+      <h1>Review your research code plan with AI</h1>
+      <p class="lede">Find assumptions worth testing, compare ways to build the analysis, and decide what to try next from the evidence on each branch.</p>
       <div class="row project-controls">
         <div>
           <label for="project-picker">Local project</label>
           <select id="project-picker"></select>
         </div>
         <button type="button" id="new-project">Start new project</button>
+        <button type="button" id="delete-project">Delete project</button>
         <button type="button" id="load-example">Try worked example</button>
       </div>
       <p id="project-status" class="status" role="status"></p>
-      <p class="note">Projects are stored in this browser. Review a prompt before pasting it into an external tool, especially if you work with unpublished or restricted data.</p>
+      <details id="ai-settings" class="panel settings">
+        <summary>API settings</summary>
+        <p>Use your own provider account. A review sends the task brief; next steps also send the selected branch. Your key stays in this tab until you clear it or reload.</p>
+        <div class="stage">
+          <div><label for="ai-provider">Provider</label>
+            <select id="ai-provider"><option value="openai">OpenAI</option><option value="anthropic">Anthropic</option><option value="custom">Custom · OpenAI-compatible</option></select>
+            <div id="endpoint-field" hidden><label for="ai-endpoint">API base URL or chat completions endpoint</label>
+              <input type="url" id="ai-endpoint" autocomplete="off" placeholder="https://your-provider.example/v1">
+            </div>
+            <p class="note">Request destination</p><code id="ai-destination"></code>
+          </div>
+          <div><label for="ai-model">Model ID</label><input id="ai-model" autocomplete="off">
+            <label for="ai-key">API key for this destination</label><input type="password" id="ai-key" autocomplete="off" spellcheck="false">
+            <button class="small" type="button" id="clear-key">Clear key</button>
+          </div>
+        </div>
+      </details>
 
       <div class="tool">
         <form class="panel" id="task-form">
@@ -52,14 +69,17 @@
           <label for="f-expected">Acceptance criteria</label>
           <textarea id="f-expected" maxlength="1400" placeholder="What output, tolerance or behavior would count as a pass?"></textarea>
           <p class="note">Leave the check or acceptance criteria open if you need help designing them.</p>
-          <div class="row"><button type="submit" class="go">Prepare AI prompt</button></div>
+          <label class="inline-check"><input type="checkbox" id="ai-verify"> Check findings in a second model request</label>
+          <div class="row"><button type="submit" id="run-review" class="go">Run six-lens AI review</button><button type="button" id="preview-task">Preview task prompt</button></div>
+          <p class="status" id="review-status" role="status"></p>
           <p id="task-status" class="status" role="status"></p>
         </form>
 
         <div class="review-pane">
           <h2>Review before coding</h2>
           <p class="note" id="stage-guidance"></p>
-          <ul class="lens-list" id="lens-list"></ul>
+          <div id="ai-review-result"></div>
+          <details><summary>Six review questions</summary><ul class="lens-list" id="lens-list"></ul></details>
           <div id="task-output" hidden>
             <label for="task-prompt">Task review prompt</label>
             <textarea id="task-prompt" class="prompt-box" aria-describedby="task-prompt-note"></textarea>
@@ -103,6 +123,7 @@
                 <input id="entry-evidence" maxlength="1200" placeholder="Command, output path or commit (optional)" autocomplete="off">
               </div>
               <div class="row"><button type="submit" id="add-entry">Add to selected branch</button></div>
+              <button type="button" id="delete-branch" class="small">Delete selected branch</button>
               <p id="entry-status" class="status" role="status"></p>
             </form>
           </div>
@@ -110,6 +131,9 @@
           <div class="review-pane">
             <h3>Continue this branch</h3>
             <p class="note" id="branch-hint"></p>
+            <div class="row"><button type="button" class="go" id="run-steps">Suggest next steps with AI</button></div>
+            <p class="status" id="steps-status" role="status"></p>
+            <div id="ai-step-result"></div>
             <label for="branch-prompt">Branch prompt</label>
             <textarea id="branch-prompt" class="prompt-box" aria-describedby="branch-prompt-note"></textarea>
             <div class="row">
@@ -124,6 +148,14 @@
     </div>
   </section>
 
+  <section class="band rule" id="why"><div class="in">
+    <h2>Why review AI-written research code?</h2>
+    <div class="stage"><div><h3>Explore an idea quickly</h3>
+      <p>A scientist can ask for a prototype and try it on three observations in minutes. For exploratory work, record the assumption and hand-check one output before expanding the analysis.</p></div>
+      <div><h3>Catch errors that look plausible</h3>
+      <p>The worked example gives 3 V·s when the code assumes evenly spaced measurements. The same points give 7 V·s using their actual times. Both programs finish successfully. An independent answer reveals which result fits the scientific question.</p></div></div>
+    <p class="note">For a paper, keep the input, run command and tolerance with the result. For a shared lab tool, have another researcher install it and reproduce the check.</p>
+  </div></section>
   <section class="band rule" id="playbook">
     <div class="in">
       <h2>Playbook by research stage</h2>
@@ -138,16 +170,35 @@
       <h2>Worked example and evidence</h2>
       <p class="lede">The integration example uses synthetic measurements and hand-calculated answers. Try it in the workbench or run the evaluator in the repository.</p>
       <ul class="resource-list">
-        <li><strong>Runnable example.</strong> <a href="benchmarks/time-series-integration/README.md">Integrate irregular time-series data</a></li>
-        <li><strong>Comparative evaluation planned.</strong> <a href="docs/proposal.md">Read the project proposal and study design</a></li>
+        <li><strong>Runnable example.</strong> <a href="https://github.com/Rewind-2004/research-compass/blob/codex/research-compass-workbench/benchmarks/time-series-integration/README.md">Integrate irregular time-series data</a></li>
+        <li><strong>Study design.</strong> <a href="https://github.com/Rewind-2004/research-compass/blob/codex/research-compass-workbench/docs/proposal.md">Read the proposal on GitHub</a></li>
         <li><strong>Practice references.</strong> <a href="https://doi.org/10.1371/journal.pcbi.1005510">Good enough practices in scientific computing</a> and <a href="https://doi.org/10.1371/journal.pcbi.1005412">Ten simple rules for making research software more robust</a></li>
       </ul>
+      <div class="scroll"><table class="study-table">
+        <caption>Planned experiments</caption>
+        <thead><tr><th>Question</th><th>Comparison</th><th>Measure</th></tr></thead>
+        <tbody>
+          <tr><td>Which practices improve scientific correctness?</td><td>Direct request, verification first, verification plus six-lens review</td><td>Held-out test passes, critical errors, time and tokens</td></tr>
+          <tr><td>How much project context helps?</td><td>The same edit embedded in small and larger repositories; supply targeted or full context</td><td>Correct edits, invented APIs, unrelated changes</td></tr>
+          <tr><td>Does prompt length matter?</td><td>Short and expanded instructions with the same facts and requirements</td><td>Task success, tokens and follow-up turns</td></tr>
+          <tr><td>Which findings deserve attention?</td><td>Known-error and clean tasks with one review pass or an additional checking pass</td><td>Issues caught, unsupported findings, time spent reviewing</td></tr>
+        </tbody></table></div>
+      <div class="scroll"><table class="study-table">
+        <caption>Proposal deliverables</caption><thead><tr><th>Outcome</th><th>Available here</th><th>Evaluation status</th></tr></thead>
+        <tbody>
+          <tr><td>Share best practices and reusable templates</td><td>Four-stage playbook, task and branch prompts</td><td>Researcher pilot planned</td></tr>
+          <tr><td>Share data and tests</td><td>Synthetic voltage series, reference implementation and evaluator</td><td>Runnable public cases; held-out study planned</td></tr>
+          <tr><td>Review a plan and compare alternatives</td><td>Six AI findings, prioritized actions and selectable approaches</td><td>Available with a configured API</td></tr>
+          <tr><td>Revise next steps as results arrive</td><td>Generate suggestions from the selected branch and record a new decision</td><td>Available with a configured API</td></tr>
+        </tbody></table></div>
     </div>
   </section>
 </main>
 
 <footer class="band"><div class="in"><p>Research Compass · <a href="https://github.com/Rewind-2004/research-compass">GitHub repository</a></p></div></footer>
 <script src="workbench.js"></script>
+<script src="ai.js"></script>
+<script src="review-ui.js"></script>
 <script src="script.js"></script>
 </body>
 </html>

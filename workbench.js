@@ -49,6 +49,7 @@
     try {
       const projects = readProjects(storage);
       if (projects.length) return { projects, activeId: read(storage, ACTIVE_KEY) ?? projects[0].id };
+      if (storage.getItem(ACTIVE_KEY) !== null) return { projects, activeId: null, initialized: true };
     } catch { /* A browser that blocks local storage can still run the workbench. */ }
     const saved = read(storage, STORAGE_KEY);
     if (saved && Array.isArray(saved.projects)) return saved;
@@ -71,6 +72,7 @@
       const active = workspace.projects.find(project => project.id === workspace.activeId);
       if (!active) return false;
       const current = read(storage, PROJECT_PREFIX + active.id);
+      if (current?.deleted) return false;
       if (current && current.revision !== active.revision) {
         active.id = newId();
         active.conflictCopy = true;
@@ -102,6 +104,33 @@
       node = project.map.nodes.find(entry => entry.id === node.parent);
     }
     return path.length ? path : project.map.nodes.filter(entry => !entry.parent).slice(0, 1);
+  }
+
+  function removeBranch(project) {
+    const selected = selectedPath(project).at(-1);
+    if (!selected?.parent) return false;
+    const removed = new Set([selected.id]);
+    const children = new Map();
+    for (const node of project.map.nodes) {
+      if (!children.has(node.parent)) children.set(node.parent, []);
+      children.get(node.parent).push(node.id);
+    }
+    for (const id of removed) for (const child of children.get(id) ?? []) removed.add(child);
+    project.map.nodes = project.map.nodes.filter(node => !removed.has(node.id));
+    project.map.sel = selected.parent;
+    return true;
+  }
+
+  function removeProject(storage, workspace, project) {
+    try {
+      const previous = read(storage, PROJECT_PREFIX + project.id);
+      if (previous && previous.revision !== project.revision) return false;
+      storage.setItem(PROJECT_PREFIX + project.id, JSON.stringify({ deleted: true, revision: newId() }));
+      workspace.projects = readProjects(storage);
+      workspace.activeId = workspace.projects[0]?.id ?? null;
+      storage.setItem(ACTIVE_KEY, JSON.stringify(workspace.activeId));
+      return true;
+    } catch { return false; }
   }
 
   function taskContext(brief) {
@@ -179,7 +208,7 @@
   }
 
   const workbench = {
-    FIELDS, STAGES, OUTCOMES, newId, createProject, loadWorkspace, saveWorkspace,
+    FIELDS, STAGES, OUTCOMES, newId, createProject, loadWorkspace, saveWorkspace, removeBranch, removeProject,
     selectedPath, taskPrompt, captureVerification, branchHint, branchPrompt, handoff,
   };
   if (typeof module !== 'undefined' && module.exports) module.exports = workbench;

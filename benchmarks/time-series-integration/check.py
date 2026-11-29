@@ -24,10 +24,13 @@ def load_candidate(path):
 def evaluate(integrate, case):
     name = case['name']
     expected_error = case.get('error')
+    special = {'NaN': math.nan, 'Infinity': math.inf, '-Infinity': -math.inf}
+    rows = [[special[value] if isinstance(value, str) else value for value in row]
+            for row in case['rows']]
     try:
-        actual = integrate(case['rows'], time_unit=case['time_unit'])
+        actual = integrate(rows, time_unit=case['time_unit'])
     except Exception as error:
-        if type(error).__name__ == expected_error:
+        if expected_error == 'ValueError' and isinstance(error, ValueError):
             return True, f'{name}: raised {expected_error}'
         return False, f'{name}: unexpected {type(error).__name__}: {error}'
 

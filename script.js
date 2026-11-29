@@ -33,6 +33,17 @@
   const workspace = compass.loadWorkspace(storage);
   let project = workspace.projects.find(item => item.id === workspace.activeId) ?? compass.createProject();
   let promptPrepared = false;
+  const review = globalThis.createCompassReview({
+    getProject: () => project, save: saveProject, exampleBrief,
+    choose(kind, title, note) {
+      const parent = kind === 'review' ? project.map.nodes.find(node => !node.parent).id : project.map.sel;
+      project.map.sel = addEntry(parent, { kind: 'decision', title, note });
+      saveProject();
+      drawMap();
+      renderBranch();
+      get('map').scrollIntoView({ block: 'start' });
+    },
+  });
 
   function saveProject() {
     const priorCount = workspace.projects.length;
@@ -102,6 +113,7 @@
   }
 
   function renderTask() {
+    review.display('review');
     get('stage-guidance').textContent = stageGuidance[project.brief.stage];
     get('task-output').hidden = !promptPrepared;
     if (promptPrepared) get('task-prompt').value = compass.taskPrompt(project.brief);
@@ -144,6 +156,9 @@
   });
   taskForm.addEventListener('submit', event => {
     event.preventDefault();
+    review.run('review');
+  });
+  get('preview-task').addEventListener('click', () => {
     prepareTask();
     if (promptPrepared) get('task-prompt').focus();
   });
@@ -154,6 +169,23 @@
     get('f-title').focus();
   });
   get('load-example').addEventListener('click', loadExample);
+  get('delete-project').onclick = () => {
+    if (!confirm('Delete this project and all its branches from this browser?')) return;
+    if (!compass.removeProject(storage, workspace, project)) {
+      get('project-status').textContent = 'Could not delete this version. Reload to see the latest saved project.';
+      return;
+    }
+    openProject(workspace.projects[0] ?? compass.createProject());
+    get('project-status').textContent = 'Project deleted.';
+  };
+  get('delete-branch').onclick = () => {
+    if (!confirm('Delete the selected branch and all its descendants?')) return;
+    if (compass.removeBranch(project)) {
+      saveProject();
+      drawMap();
+      renderBranch();
+    }
+  };
   get('project-picker').addEventListener('change', event => {
     const selected = workspace.projects.find(item => item.id === event.target.value);
     if (selected) {
@@ -283,6 +315,8 @@
   new ResizeObserver(drawMap).observe(mapBox);
 
   function renderBranch() {
+    review.display('steps');
+    get('delete-branch').disabled = !compass.selectedPath(project).at(-1).parent;
     const selected = compass.selectedPath(project).at(-1);
     get('selected-title').textContent = selected.title;
     get('selected-note').textContent = [
@@ -391,6 +425,12 @@ const PLAY=[
     get('stage-pane').replaceChildren(list, template);
   }
 
+  if (location.hostname === 'rewind-2004.github.io') {
+    for (const link of document.querySelectorAll('#evidence a[href*="/blob/codex/research-compass-workbench/"]')) {
+      link.href = link.href.replace('/blob/codex/research-compass-workbench/', '/blob/HEAD/');
+    }
+  }
+
   for (const [label, question] of lensQuestions) {
     const item = document.createElement('li');
     const title = document.createElement('strong');
@@ -398,8 +438,12 @@ const PLAY=[
     item.append(title, document.createTextNode(` ${question}`));
     get('lens-list').append(item);
   }
-  openProject(project);
-  if (workspace.projects.includes(project)) saveProject();
-  if (project.example) prepareTask();
+  if (!workspace.projects.length && !workspace.initialized) {
+    loadExample();
+  } else {
+    openProject(project);
+    if (workspace.projects.includes(project)) saveProject();
+    if (project.example) prepareTask();
+  }
   renderPlaybook();
 })();

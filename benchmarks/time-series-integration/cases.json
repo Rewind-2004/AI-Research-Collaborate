@@ -1,0 +1,38 @@
+[
+  {
+    "name": "irregular_seconds",
+    "rows": [[0, 0], [1, 2], [4, 2]],
+    "time_unit": "s",
+    "expected": 7.0
+  },
+  {
+    "name": "irregular_minutes",
+    "rows": [[0, 1], [0.5, 3], [2, 3]],
+    "time_unit": "min",
+    "expected": 330.0
+  },
+  {
+    "name": "signed_area",
+    "rows": [[0, -1], [2, -3], [5, -1]],
+    "time_unit": "s",
+    "expected": -10.0
+  },
+  {
+    "name": "duplicate_timestamp",
+    "rows": [[0, 0], [1, 2], [1, 3]],
+    "time_unit": "s",
+    "error": "ValueError"
+  },
+  {
+    "name": "descending_timestamp",
+    "rows": [[0, 0], [2, 2], [1, 3]],
+    "time_unit": "s",
+    "error": "ValueError"
+  },
+  {
+    "name": "one_sample",
+    "rows": [[0, 5]],
+    "time_unit": "s",
+    "error": "ValueError"
+  }
+]

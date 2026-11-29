@@ -1,64 +1,30 @@
 # Research Compass
 
-**How can we help scientists use AI coding tools productively without requiring them to first become professional software engineers?**
+Research Compass helps scientists turn an AI-assisted coding task into a change they can verify and hand off to a labmate. It runs as a static website and works with the coding assistant you already use.
 
-Research Compass is a website that turns software engineering best practices into concrete, stage-appropriate steps for researchers (PhD students, postdocs, faculty) who write code with AI assistants.
+## Quick start
 
-AI amplifies the habits of the people using it. With good practices, it opens up research that used to need a dedicated engineer. Without them, hidden bugs, security holes and technical debt pile up quickly. Vibe coding is fine for ideas and prototypes, so the advice here scales with the stage of the project.
+Open `index.html` in a browser. Select **Try worked example** to follow a numerical integration task through a failed shortcut and an independently checked result. You can also serve the site from the repository root with `python -m http.server 8000`.
 
-## What the site does
+1. **Define one task.** Write the research goal, proposed code change, and expected behavior. Record a check and expected result, or leave them open to ask your assistant for help designing them.
+2. **Prepare an AI prompt.** Review the generated text, paste what you choose into your coding assistant, and approve a check before requesting implementation.
+3. **Record what actually happened.** Add decisions and reported results to the research map with optional references to the evidence. Select any point to continue that branch and send its context to your assistant.
+4. **Hand off the work.** Download the selected branch as Markdown with the task, acceptance criteria, decisions, and observations.
 
-1. **Describe and verify.** The researcher states the research question, what the code must do, and how they will know the code is right. The review stays locked until all three are written, because deciding how to verify results before the code exists is the most important habit when AI writes the code.
-2. **Six-lens review.** The plan is checked from six perspectives. Each finding is marked *blind spot*, *watch* or *covered* and comes with a question for the researcher to answer:
-   - Scientific validity
-   - Correctness and testing
-   - Reproducibility
-   - Reliability and maintenance
-   - Data and security
-   - Creativity and alternatives
-3. **Recommendations and options.** You get 3–5 prioritised actions and 2–3 alternative approaches. Each approach lists its assumptions, trade-offs, requirements, effort and when it is the best choice. The researcher picks one.
-4. **Research map.** Each decision and result becomes a station on a branching map. Suggestions for next steps use the whole path so far, so earlier decisions and results shape later advice.
-5. **Playbook.** Checklists and copy-ready prompt templates for four stages: Explore, Prototype, Paper analysis and Community tool.
-6. **Evidence.** The benchmark studies we plan to run (context size, prompt size, practice comparison, review usefulness) and a shared task suite with hidden tests. None has results yet.
+The site keeps project records in the current browser and makes no calls to an AI service. A prompt comes with a visible preview and can be selected manually if clipboard permissions are unavailable. Download Markdown to keep a copy outside the browser.
 
-## Proposal coverage
+## Evidence and project plan
 
-| Proposal outcome | Where it lives | Status |
-|---|---|---|
-| Website / repository with best practices | This site, Playbook section | Draft |
-| Reusable prompts, checklists, workflow templates | Playbook | Draft |
-| Datasets for implementing, testing, sharing | Evidence: task suite with hidden tests | Planned |
-| AI suggests next steps from accumulated context | Research map | Working demo |
-| Recommendations update along branching paths | Research map | Working demo |
-| Benchmarks of context size and prompt size | Evidence, studies 1–2 | Planned |
+- [Worked example and runnable benchmark](benchmarks/time-series-integration/README.md)
+- [Course proposal and evaluation protocol](docs/proposal.md)
 
-## Review modes
+The public example has independently calculated answers. Comparative AI runs and the researcher pilot are planned.
 
-- **Checklist mode (default).** On GitHub Pages or a local copy, reviews and next-step suggestions come from built-in rules in `script.js`. No API key or server is needed.
-- **Live AI mode.** When the page is opened as a claude.ai artifact, it asks Claude for a review written for the specific project. If that call fails, it falls back to checklist mode.
+## Verify locally
 
-The opening example (TESS transit fitting) was written in advance and is labelled as an example on the page.
+Run the workbench tests and the integration evaluator from the repository root:
 
-## Run locally
-
-No build step. Open `index.html` in a browser, or serve the folder:
-
-```bash
-python3 -m http.server 8000
-# then visit http://localhost:8000
+```text
+node --test tests/workbench.test.cjs
+python benchmarks/time-series-integration/check.py
 ```
-
-## Files
-
-| File | Purpose |
-|---|---|
-| `index.html` | Page structure and fixed text |
-| `style.css` | Layout, colours (white, black, Caltech orange), responsive rules |
-| `script.js` | Form gate, review rendering, checklist review, research map, playbook |
-| `.nojekyll` | Serve files on GitHub Pages as they are |
-
-Map progress and checklist ticks are saved only in the viewer's browser (localStorage).
-
-## Status
-
-Draft prototype for team discussion. Its advice is a starting point and does not replace a human code review.

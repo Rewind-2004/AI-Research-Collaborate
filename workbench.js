@@ -68,11 +68,15 @@
   }
 
   function saveWorkspace(storage, workspace) {
+    return saveWorkspaceResult(storage, workspace) === 'saved';
+  }
+
+  function saveWorkspaceResult(storage, workspace) {
     try {
       const active = workspace.projects.find(project => project.id === workspace.activeId);
-      if (!active) return false;
+      if (!active) return 'unavailable';
       const current = read(storage, PROJECT_PREFIX + active.id);
-      if (current?.deleted) return false;
+      if (current?.deleted) return 'deleted';
       if (current && current.revision !== active.revision) {
         active.id = newId();
         active.conflictCopy = true;
@@ -88,9 +92,9 @@
       const projects = readProjects(storage);
       workspace.projects = projects.map(project => project.id === active.id ? active : project);
       workspace.activeId = active.id;
-      return true;
+      return 'saved';
     } catch {
-      return false;
+      return 'unavailable';
     }
   }
 
@@ -208,7 +212,7 @@
   }
 
   const workbench = {
-    FIELDS, STAGES, OUTCOMES, newId, createProject, loadWorkspace, saveWorkspace, removeBranch, removeProject,
+    FIELDS, STAGES, OUTCOMES, newId, createProject, loadWorkspace, saveWorkspace, saveWorkspaceResult, removeBranch, removeProject,
     selectedPath, taskPrompt, captureVerification, branchHint, branchPrompt, handoff,
   };
   if (typeof module !== 'undefined' && module.exports) module.exports = workbench;

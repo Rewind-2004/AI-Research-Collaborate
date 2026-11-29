@@ -19,6 +19,10 @@
     let url;
     try { url = new URL(input); } catch { throw new Error('Enter a complete custom API URL.'); }
     const local = ['localhost', '127.0.0.1', '[::1]'].includes(url.hostname);
+    // CSP can allow a same-origin IPv6 service, but cannot list an IPv6 host source.
+    if (url.protocol === 'http:' && url.hostname === '[::1]' && globalThis.location && url.origin !== globalThis.location.origin) {
+      throw new Error('For a local HTTP service on a different origin, enter localhost instead of [::1].');
+    }
     if ((url.protocol !== 'https:' && !(local && url.protocol === 'http:')) ||
         url.username || url.password || url.search || url.hash) {
       throw new Error('Use an HTTPS base or chat completions URL without embedded credentials, query, or fragment. Localhost also supports HTTP.');

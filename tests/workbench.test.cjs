@@ -13,6 +13,21 @@ function storage(entries = {}) {
   };
 }
 
+test('a deleted project and a failed storage write have different save results', () => {
+  const backing = storage();
+  const project = compass.createProject();
+  const workspace = { activeId: project.id, projects: [project] };
+  assert.equal(compass.saveWorkspaceResult(backing, workspace), 'saved');
+  const otherTab = compass.loadWorkspace(backing);
+  assert.ok(compass.removeProject(backing, otherTab, otherTab.projects[0]));
+  assert.equal(compass.saveWorkspaceResult(backing, workspace), 'deleted');
+  assert.deepEqual(compass.loadWorkspace(backing).projects, []);
+
+  const blocked = storage();
+  blocked.setItem = () => { throw new Error('Storage is full'); };
+  assert.equal(compass.saveWorkspaceResult(blocked, workspace), 'unavailable');
+});
+
 test('a short task with no expected answer asks for a check before implementation', () => {
   const brief = { title: '积分', question: '检查面积', plan: '不等距测量', check: '', expected: '', stage: 'explore' };
   const prompt = compass.taskPrompt(brief);

@@ -50,11 +50,12 @@
     const priorId = project.id;
     if (!workspace.projects.includes(project)) workspace.projects.push(project);
     workspace.activeId = project.id;
-    const saved = compass.saveWorkspace(storage, workspace);
+    const result = compass.saveWorkspaceResult(storage, workspace);
     const messages = [];
     if (project.example) messages.push('Worked example · synthetic data');
     if (project.conflictCopy) messages.push('A newer edit exists in another tab. This copy keeps your changes.');
-    if (!saved) messages.push('Browser storage is unavailable. Download your branch before closing this page.');
+    if (result === 'deleted') messages.push('This project was deleted in another tab. Download your current branch to keep these edits before reloading.');
+    if (result === 'unavailable') messages.push('Browser storage is unavailable. Download your branch before closing this page.');
     get('project-status').textContent = messages.join(' ');
     if (project.id !== priorId || workspace.projects.length !== priorCount) renderPicker();
   }
@@ -423,12 +424,6 @@ const PLAY=[
     prompt.value = selected.prompt;
     template.querySelector('button').onclick = () => copyPrompt(prompt, 'playbook-copy-status');
     get('stage-pane').replaceChildren(list, template);
-  }
-
-  if (location.hostname === 'rewind-2004.github.io') {
-    for (const link of document.querySelectorAll('#evidence a[href*="/blob/codex/research-compass-workbench/"]')) {
-      link.href = link.href.replace('/blob/codex/research-compass-workbench/', '/blob/HEAD/');
-    }
   }
 
   for (const [label, question] of lensQuestions) {

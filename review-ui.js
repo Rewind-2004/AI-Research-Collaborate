@@ -34,13 +34,13 @@
     function configure() {
       get('ai-key').value = '';
       get('endpoint-field').hidden = provider.value !== 'custom';
-      get('ai-model').value = { openai: 'gpt-4.1-mini', anthropic: 'claude-sonnet-4-6', custom: '' }[provider.value];
+      get('ai-model').value = { openai: 'gpt-4.1-mini', anthropic: 'claude-sonnet-5-5', custom: '' }[provider.value];
       showDestination();
     }
     function showDestination() {
       let destination;
       try { destination = api.endpoint(provider.value, get('ai-endpoint').value); }
-      catch { destination = 'Enter a valid endpoint to preview the destination.'; }
+      catch (error) { destination = error.message; }
       get('ai-destination').textContent = destination;
     }
     provider.onchange = configure;

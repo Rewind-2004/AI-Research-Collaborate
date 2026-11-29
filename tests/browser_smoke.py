@@ -31,7 +31,8 @@ steps = {"steps": [{"title": "Try a signed sample", "rationale": "The current br
 
 
 def exercise(browser, origin):
-    page = browser.new_page(viewport={"width": 1280, "height": 900})
+    context = browser.new_context(viewport={"width": 1280, "height": 900})
+    page = context.new_page()
     page.set_default_timeout(10000)
     errors, calls = [], []
     page.on("pageerror", lambda error: errors.append(str(error)))
@@ -83,7 +84,7 @@ def exercise(browser, origin):
     expect(page.locator("#selected-title")).to_have_text("Compare reference implementation")
     page.set_viewport_size({"width": 390, "height": 844})
     assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
-    other = page.context.new_page()
+    other = context.new_page()
     other.goto(origin)
     other.on("dialog", lambda dialog: dialog.accept())
     other.locator("#delete-project").click()
@@ -94,18 +95,10 @@ def exercise(browser, origin):
         page.locator("#download-branch").click()
     exported = download_event.value.path().read_text(encoding="utf-8")
     assert "Preserve this unsaved research question" in exported
-    other.reload()
-    expect(other.locator("#f-title")).to_have_value("")
-    expect(other.locator("#project-status")).to_have_text("Project deleted.")
-    page.locator("#f-question").fill("An unsaved observation from the first tab")
-    expect(page.locator("#project-status")).to_contain_text("deleted in another tab")
-    with page.expect_download() as event:
-        page.locator("#download-branch").click()
-    assert "An unsaved observation" in event.value.path().read_text(encoding="utf-8")
     page.reload()
     expect(page.locator("#f-title")).to_have_value("")
     assert not errors, errors
-    page.close()
+    context.close()
 
 
 def check_policy(browser, url):

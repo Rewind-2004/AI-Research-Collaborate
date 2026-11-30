@@ -66,6 +66,8 @@ See [experiments/README.md](experiments/README.md) for E1–E9. E10 needs no ext
     python e10.py --validate                          # every task is sound (no model)
     python e10.py                                     # local qwen2.5-coder:7b via Ollama
     python e10.py --model muse-spark-1.2 --workers 8  # Meta Muse, settings in experiments/.env
+    python e10.py --model compat:<model-id>          # any OpenAI-compatible URL, e.g. Gemini
+                                                      # (COMPAT_BASE_URL, COMPAT_API_KEY in experiments/.env)
     python e10.py --analyse --model muse-spark-1.2    # table and results/summary_E10__muse-spark-1.2.json
 
 Keep API keys in `experiments/.env` (git-ignored) or the environment; never commit them.

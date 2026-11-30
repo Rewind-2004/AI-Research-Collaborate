@@ -118,6 +118,7 @@ Test: <paste the test>. Fix the function; keep its name and inputs.
 * Large: Meta `muse-spark-1.2` through Meta's OpenAI-compatible API (reasoning model, `reasoning_effort=low`).
   Put `MUSE_BASE_URL`, `MUSE_API_KEY`, `MUSE_MODEL`, `MUSE_INPUT_PRICE_PER_M`, `MUSE_OUTPUT_PRICE_PER_M` in `.env` (git-ignored; never commit it).
 * Claude (optional): any Claude model through the Anthropic API.
+* Any OpenAI-compatible endpoint (optional), e.g. Gemini: put `COMPAT_BASE_URL` (e.g. `https://generativelanguage.googleapis.com/v1beta/openai/`) and `COMPAT_API_KEY` in `.env`, then use `--model compat:<model-id>`. If the server rejects `seed` or `reasoning_effort`, the client retries without them; `COMPAT_REASONING_EFFORT=""` omits reasoning effort.
 
 ## How to run
 

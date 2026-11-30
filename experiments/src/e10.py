@@ -415,6 +415,22 @@ def validate():
     return ok, report
 
 
+def ask_for_key(model):
+    """Prompt for a missing key with hidden input, so it is never written to a file or shell history.
+    The key lives only in this process's memory."""
+    import os
+    from getpass import getpass
+    import llm                      # loads experiments/.env first, if that file exists
+    names = {"compat:": ("COMPAT_API_KEY",), "muse": ("MUSE_API_KEY",), "claude": ("ANTHROPIC_API_KEY",)}
+    for prefix, keys in names.items():
+        if model.startswith(prefix):
+            for key in keys:
+                if not os.environ.get(key):
+                    os.environ[key] = getpass(f"{key} for {model} (input hidden): ").strip()
+            if prefix == "compat:" and not os.environ.get("COMPAT_BASE_URL"):
+                os.environ["COMPAT_BASE_URL"] = input("COMPAT_BASE_URL: ").strip()
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--model", default=DEFAULT_MODEL)
@@ -429,6 +445,7 @@ def main():
         ok, _ = validate()
         raise SystemExit(0 if ok else 1)
     if not args.analyse:
+        ask_for_key(args.model)
         run(args.model, args.seeds, args.tasks, args.workers, args.results_dir)
     analyse(args.model, args.results_dir)
 

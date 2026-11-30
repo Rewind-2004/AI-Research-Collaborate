@@ -1,0 +1,20 @@
+[
+  {"name": "irregular_rise_fall", "args": {"rows": [[0, 1], [0.5, 3], [2, 3], [2.25, 0]], "time_unit": "s"},
+   "expected": 5.875, "abs_tol": 1e-9, "why": "0.5*(1+3)/2 + 1.5*3 + 0.25*(3+0)/2 = 1 + 4.5 + 0.375"},
+  {"name": "linear_signal_exact", "args": {"rows": [[0, 0], [0.3, 0.6], [1.1, 2.2], [2, 4], [5, 10]], "time_unit": "s"},
+   "expected": 25.0, "abs_tol": 1e-9, "why": "v = 2t, so the area is t^2 from 0 to 5; trapezoids are exact for a linear signal"},
+  {"name": "late_start_irregular", "args": {"rows": [[100, 0], [100.1, 1], [101, 1], [104, 0]], "time_unit": "s"},
+   "expected": 2.45, "abs_tol": 1e-9, "why": "0.1*0.5 + 0.9*1 + 3*0.5"},
+  {"name": "minutes_irregular", "args": {"rows": [[0, 2], [1, 2], [1.5, 4]], "time_unit": "min"},
+   "expected": 210.0, "abs_tol": 1e-9, "why": "1*2 + 0.5*3 = 3.5 V*min = 210 V*s"},
+  {"name": "minutes_two_samples", "args": {"rows": [[10, 1], [12, 1]], "time_unit": "min"},
+   "expected": 120.0, "abs_tol": 1e-9, "why": "2 min * 1 V = 120 V*s"},
+  {"name": "sign_change", "args": {"rows": [[0, 2], [1, -2], [3, -2]], "time_unit": "s"},
+   "expected": -4.0, "abs_tol": 1e-9, "why": "1*(2-2)/2 + 2*(-2)"},
+  {"name": "duplicate_time", "args": {"rows": [[0, 1], [2, 1], [2, 3]], "time_unit": "s"}, "error": "ValueError"},
+  {"name": "descending_time", "args": {"rows": [[0, 1], [3, 1], [1, 1]], "time_unit": "s"}, "error": "ValueError"},
+  {"name": "single_reading", "args": {"rows": [[5, 1]], "time_unit": "s"}, "error": "ValueError"},
+  {"name": "nan_voltage", "args": {"rows": [[0, 1], [1, NaN]], "time_unit": "s"}, "error": "ValueError"},
+  {"name": "infinite_time", "args": {"rows": [[0, 1], [Infinity, 1]], "time_unit": "s"}, "error": "ValueError"},
+  {"name": "unit_hours", "args": {"rows": [[0, 1], [1, 1]], "time_unit": "h"}, "error": "ValueError"}
+]

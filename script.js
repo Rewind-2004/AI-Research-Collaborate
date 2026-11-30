@@ -1,5 +1,6 @@
 (function browserMain() {
   const compass = globalThis.ResearchCompass;
+  const checks = globalThis.CompassChecks;
   const get = id => document.getElementById(id);
   const storage = {
     get length() { return localStorage.length; },
@@ -74,7 +75,9 @@
     project = item;
     for (const field of compass.FIELDS) get(`f-${field}`).value = project.brief[field];
     get('task-status').textContent = '';
+    get('review-prompt-status').textContent = '';
     get('task-copy-status').textContent = '';
+    get('code-copy-status').textContent = '';
     get('branch-copy-status').textContent = '';
     get('entry-status').textContent = '';
     get('entry-form').reset();
@@ -103,7 +106,7 @@
     const root = project.map.sel;
     const uniform = addEntry(root, { kind: 'decision', title: 'Use a fixed one-second step', note: 'Assume one second between every pair of samples.' });
     const verification = compass.captureVerification(project.brief);
-    addEntry(uniform, { kind: 'result', title: 'Fixed step gave 3 V·s', note: 'It treated the last interval as one second. The expected area is 7 V·s.', outcome: 'fail', evidence: 'Hand check on the three sample points.', verification });
+    addEntry(uniform, { kind: 'result', title: 'Fixed step gave 3 V·s', note: 'It treated the last interval as one second. The expected area is 7 V·s.', outcome: 'fail', message: "AssertionError: integrate([(0, 0), (1, 2), (4, 2)], time_unit='s') returned 3.0, expected 7.0", evidence: 'Hand check on the three sample points.', verification });
     const irregular = addEntry(root, { kind: 'decision', title: 'Use the actual time intervals', note: 'Compute each interval width from its timestamps.' });
     project.map.sel = addEntry(irregular, { kind: 'result', title: 'Interval-aware result was 7 V·s', note: 'The two trapezoids contribute 1 V·s and 6 V·s.', outcome: 'pass', evidence: 'python benchmarks/time-series-integration/check.py', verification });
     saveProject();
@@ -113,9 +116,15 @@
     prepareTask();
   }
 
+  let autoFunction = '';
   function renderTask() {
     review.display('review');
     get('stage-guidance').textContent = stageGuidance[project.brief.stage];
+    get('code-prompt').value = compass.codePrompt(project.brief);
+    // Offer the function name from the brief (e.g. "integrate(rows") unless the researcher typed one.
+    const named = /\b([A-Za-z_]\w*)\(/.exec(project.brief.plan)?.[1] ?? '';
+    if (get('fc-func').value === autoFunction) get('fc-func').value = named;
+    autoFunction = named;
     get('task-output').hidden = !promptPrepared;
     if (promptPrepared) get('task-prompt').value = compass.taskPrompt(project.brief);
   }
@@ -123,12 +132,12 @@
   function prepareTask() {
     const { title, question, plan, check, expected } = project.brief;
     if (!title || !question || !plan) {
-      get('task-status').textContent = 'Add a project name, goal and code task to prepare a prompt.';
+      get('review-prompt-status').textContent = 'Add a project name, goal and code task to prepare a prompt.';
       return;
     }
     promptPrepared = true;
     renderTask();
-    get('task-status').textContent = check && expected
+    get('review-prompt-status').textContent = check && expected
       ? 'Your planned check and acceptance criteria are in the prompt.'
       : 'The prompt asks for help designing your check.';
   }
@@ -148,7 +157,7 @@
       if (project.brief.title && project.brief.question && project.brief.plan) prepareTask();
       else {
         promptPrepared = false;
-        get('task-status').textContent = '';
+        get('review-prompt-status').textContent = '';
         renderTask();
       }
     } else renderTask();
@@ -157,8 +166,14 @@
   });
   taskForm.addEventListener('submit', event => {
     event.preventDefault();
-    review.run('review');
+    renderTask();
+    get('task-status').textContent = project.brief.check
+      ? 'Prompt ready. It includes your independent check.'
+      : 'Prompt ready. Add an independent check (step 3): it is the one practice that caught plausible wrong answers in our experiments.';
+    get('code-prompt').focus();
+    get('code-prompt').select();
   });
+  get('run-review').addEventListener('click', () => review.run('review'));
   get('preview-task').addEventListener('click', () => {
     prepareTask();
     if (promptPrepared) get('task-prompt').focus();
@@ -208,6 +223,28 @@
     }
   }
   get('copy-task').addEventListener('click', () => copyPrompt(get('task-prompt'), 'task-copy-status'));
+  get('copy-code').addEventListener('click', () => copyPrompt(get('code-prompt'), 'code-copy-status'));
+  get('copy-reask').addEventListener('click', () => copyPrompt(get('reask-prompt'), 'reask-copy-status'));
+  get('copy-fix').addEventListener('click', () => copyPrompt(get('fix-prompt'), 'fix-copy-status'));
+
+  // Guide step 2: a local format check; a problem becomes a one-time re-ask prompt.
+  get('run-format').addEventListener('click', () => {
+    const raw = get('code-input').value;
+    const inputs = get('fc-inputs').value.split(',');
+    const problem = checks.formatCheck(checks.extractCode(raw), get('fc-func').value, inputs);
+    get('reask-copy-status').textContent = '';
+    get('reask-output').hidden = !problem;
+    if (problem) {
+      get('format-result').textContent = `Problem found: ${problem}`;
+      get('reask-prompt').value = checks.reaskPrompt(raw, problem);
+    } else {
+      get('format-result').textContent = 'No format problem found. Next, run your own check and record the result (step 3).';
+    }
+  });
+  get('code-input').addEventListener('input', () => {
+    get('format-result').textContent = '';
+    get('reask-output').hidden = true;
+  });
   get('copy-branch').addEventListener('click', () => copyPrompt(get('branch-prompt'), 'branch-copy-status'));
   get('download-branch').addEventListener('click', () => {
     const content = new Blob([compass.handoff(project)], { type: 'text/markdown;charset=utf-8' });
@@ -323,10 +360,23 @@
     get('selected-note').textContent = [
       selected.note,
       selected.outcome && `Reported outcome: ${compass.OUTCOMES[selected.outcome]}`,
+      selected.message && `Exact output: ${selected.message}`,
       selected.kind === 'result' && `Criteria at the time: ${selected.verification?.expected || 'Not recorded'}`,
       selected.evidence && `Evidence: ${selected.evidence}`,
     ].filter(Boolean).join(' · ');
     get('branch-hint').textContent = compass.branchHint(project);
+    const fix = compass.fixPrompt(project);
+    const rounds = compass.failedRounds(project);
+    get('fix-output').hidden = !fix;
+    get('fix-prompt').value = fix;
+    get('fix-copy-status').textContent = '';
+    get('fix-note').textContent = !fix
+      ? 'Select a failed result on the map. Its exact output becomes a fix prompt.'
+      : rounds >= 3
+        ? 'Two fixes have already failed on this branch. Stop and read the code yourself before asking again.'
+        : rounds === 2
+          ? 'One fix has failed. Paste this exact output; if the next fix fails too, read the code yourself.'
+          : 'Paste the exact output, not a summary. Afterwards, re-run the format check and your check.';
     get('branch-prompt').value = compass.branchPrompt(project);
     get('branch-copy-status').textContent = '';
   }
@@ -350,6 +400,7 @@
     const entry = { kind, title, note };
     if (kind === 'result') {
       entry.outcome = get('entry-outcome').value;
+      entry.message = get('entry-message').value.trim();
       entry.evidence = get('entry-evidence').value.trim();
       entry.verification = compass.captureVerification(project.brief);
     }

@@ -5,22 +5,107 @@
   <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; connect-src 'self' https: http://localhost:* http://127.0.0.1:*; base-uri 'none'; form-action 'none'">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Research Compass</title>
-  <meta name="description" content="Define a testable research-code task, work with your AI coding assistant, and record what you checked.">
+  <meta name="description" content="AI-written research code can run and still be wrong. Four steps that held up in controlled experiments, and a workbench to follow them.">
   <link rel="stylesheet" href="style.css">
 </head>
 <body>
 <header class="top">
   <div class="bar">
-    <a class="brand" href="#tool"><svg viewBox="0 0 26 26" aria-hidden="true"><circle cx="13" cy="13" r="11" fill="none" stroke="currentColor" stroke-width="2.5"/><path d="M13 5 16 13 13 21 10 13Z" fill="#ff6c0c"/><circle cx="13" cy="13" r="2" fill="currentColor"/></svg>Research Compass</a>
-    <nav aria-label="Sections"><a href="#tool">Task brief</a><a href="#map">Research map</a><a href="#playbook">Playbook</a><a href="#evidence">Evidence</a></nav>
+    <a class="brand" href="#why"><svg viewBox="0 0 26 26" aria-hidden="true"><circle cx="13" cy="13" r="11" fill="none" stroke="currentColor" stroke-width="2.5"/><path d="M13 5 16 13 13 21 10 13Z" fill="#ff6c0c"/><circle cx="13" cy="13" r="2" fill="currentColor"/></svg>Research Compass</a>
+    <nav aria-label="Sections"><a href="#guide">Guide</a><a href="#tool">Workbench</a><a href="#map">Check and fix</a><a href="#evidence">Evidence</a><a href="#playbook">Playbook</a></nav>
   </div>
 </header>
 
 <main>
-  <section class="band" id="tool">
+  <section class="band hero" id="why">
     <div class="in">
-      <h1>Review your research code plan with AI</h1>
-      <p class="lede">Find assumptions worth testing, compare ways to build the analysis, and decide what to try next from the evidence on each branch.</p>
+      <p class="kicker">AI coding for researchers</p>
+      <h1>AI-written research code can run without an error and still be wrong.</h1>
+      <p class="lede">Three voltage readings, two programs, no error messages. One assumes a reading every second; the other uses the real timestamps. Only a check you can work out by hand tells you which answer to trust.</p>
+      <div class="demo">
+        <div class="scroll"><table class="demo-data">
+          <caption>Logged readings</caption>
+          <thead><tr><th scope="col">Time (s)</th><th scope="col">Voltage (V)</th></tr></thead>
+          <tbody><tr><td>0</td><td>0</td></tr><tr><td>1</td><td>2</td></tr><tr><td>4</td><td>2</td></tr></tbody>
+        </table></div>
+        <div class="demo-card wrong">
+          <p class="demo-label">Assumes one reading per second</p>
+          <p class="demo-value">3 V·s</p>
+          <p>Finishes normally. Nothing looks wrong.</p>
+        </div>
+        <div class="demo-card right">
+          <p class="demo-label">Uses the real timestamps</p>
+          <p class="demo-value">7 V·s</p>
+          <p>Matches the hand calculation: 1&nbsp;s × 1&nbsp;V + 3&nbsp;s × 2&nbsp;V.</p>
+        </div>
+      </div>
+      <ul class="stats" aria-label="Findings from our experiments">
+        <li><strong>2%</strong> of 337 complaints from an AI reviewing its own code pointed at a real bug. 28% were wrong. <a href="#evidence">E9</a></li>
+        <li><strong>4 fixed, 0 broken</strong> when the code was run on a check and the exact error was sent back. <a href="#evidence">E6</a></li>
+        <li><strong>3–22 points</strong> of difference for the same prompt on the same 60 tasks, from one run to the next. <a href="#evidence">E8</a></li>
+      </ul>
+      <div class="row"><a class="button go" href="#guide">Read the four steps</a><a class="button" href="#tool">Open the workbench</a></div>
+    </div>
+  </section>
+
+  <section class="band rule" id="guide">
+    <div class="in">
+      <p class="kicker">Guide</p>
+      <h2>Four steps that held up in nine experiments</h2>
+      <p class="lede">We compared prompting workflows with a small local model (qwen2.5-coder 7B) and a large API model (Meta Muse Spark 1.2) on HumanEval+ and DS-1000 tasks that use NumPy, SciPy and pandas. Correctness was always measured by running unit tests.</p>
+      <p class="flow"><strong>Plain prompt → format check → run your check → fix with the error.</strong> Re-run the check after every fix. Make extra calls only when something fails.</p>
+      <ol class="steps">
+        <li>
+          <h3>Ask plainly</h3>
+          <p>State what the code must do, the exact inputs (names, types, shapes, units), the output and the format you want back. Paste only the code the task touches.</p>
+          <pre><code>I have a pandas DataFrame `df` with columns `t` (seconds) and `counts`.
+Write `fit_decay(df)` that fits counts = A * exp(-t / tau) and returns (A, tau).
+`df` already exists: do not create example data.
+Return only the function in one ```python block.</code></pre>
+          <p class="evidence"><strong>Evidence.</strong> The plain prompt was best or tied on both models. A checklist, longer instructions or reviews from four “perspectives” added no accuracy and cost up to 8× the tokens (E1, E3, E7). Pasting 4k tokens of unrelated project code did not change accuracy but doubled the price (E2).</p>
+        </li>
+        <li>
+          <h3>Check the format automatically</h3>
+          <p>Before you read the code, check that it is valid Python, defines the function you asked for, and does not overwrite your input variables with made-up example data. If it fails, re-ask once and paste the problem.</p>
+          <p class="evidence"><strong>Evidence.</strong> On the small model, most failures of the multi-step workflow were format damage: the rewritten code replaced the real input with example data. The check lifted that workflow from 43% to 50% of tasks (8 fixed, 0 broken). It never fired on the large model, so it costs nothing (E6).</p>
+        </li>
+        <li>
+          <h3>Run it on one check you trust</h3>
+          <p>Write a check whose answer you know without the code: a known value (a textbook case, a published number, a hand calculation), synthetic data with a planted answer, or an invariant such as conserved totals, symmetry or units.</p>
+          <pre><code>t = np.linspace(0, 10, 200)
+df = pd.DataFrame({"t": t, "counts": 5 * np.exp(-t / 2)})
+A, tau = fit_decay(df)
+assert abs(A - 5) &lt; 1e-3 and abs(tau - 2) &lt; 1e-3</code></pre>
+          <p class="evidence"><strong>Evidence.</strong> Running the code and sending back the error was the best workflow on the small model (57.5% vs 54% for the plain prompt). It fixed 4 wrong answers and broke none. The large model passed the examples in the task 99% of the time; its remaining bugs ran without error and gave a plausible wrong answer, which only a check with a known answer catches (E6).</p>
+        </li>
+        <li>
+          <h3>Fix with the exact error</h3>
+          <p>Paste the exact message, not a summary. Re-run steps 2 and 3 after each fix. After two failed fixes, stop and read the code yourself.</p>
+          <pre><code>My check failed:
+  AssertionError: fit_decay(df) gave tau=0.5, expected 2.0
+Check: &lt;paste the check&gt;. Fix the function; keep its name and inputs.</code></pre>
+          <p class="evidence"><strong>Evidence.</strong> Specific feedback worked. Extra calls happened only when a check failed: on 22.5% of tasks for the small model and under 1% for the large one (E6).</p>
+        </li>
+      </ol>
+      <div class="stage donts">
+        <div>
+          <h3>Don’t ask the model to review its own code</h3>
+          <p>In 480 reviews per model, self-review fixed 1 wrong answer and broke 14 correct ones on the small model, and fixed 0 and broke 3 on the large one. Of the large model’s 337 complaints, an LLM judge with the reference solution rated 28% wrong and 2% as pointing at a real error; most of the rest were true but not needed (E1, E9).</p>
+        </div>
+        <div>
+          <h3>Don’t compare prompts or models on one run</h3>
+          <p>The same prompt moved by 3 to 22 points between runs on the same 60 tasks. Use at least three runs, the same tasks for each variant and a paired test. Two runs showed no difference; five runs showed the checklist prompt was clearly worse (48% vs 59%, p &lt; 0.001) (E8).</p>
+        </div>
+      </div>
+      <p class="note">Limits: benchmark tasks are short and well specified, while lab code is longer and rarely has tests. Two models were tested, and the large one used low reasoning effort. E10 tests these steps against a plan review on scientific tasks; see <a href="#evidence">Evidence</a>.</p>
+    </div>
+  </section>
+
+  <section class="band rule" id="tool">
+    <div class="in">
+      <p class="kicker">Workbench</p>
+      <h2>Follow the steps on your own task</h2>
+      <p class="lede">Everything here runs in your browser and is saved only in this browser. Nothing is sent anywhere unless you use an optional AI feature with your own key.</p>
       <div class="row project-controls">
         <div>
           <label for="project-picker">Local project</label>
@@ -31,9 +116,73 @@
         <button type="button" id="load-example">Try worked example</button>
       </div>
       <p id="project-status" class="status" role="status"></p>
+
+      <div class="tool">
+        <form class="panel" id="task-form">
+          <h3><span class="num" aria-hidden="true">1</span>Ask plainly</h3>
+          <label for="f-title">Project name</label>
+          <input id="f-title" maxlength="90" required autocomplete="off">
+          <label for="f-stage">Research stage</label>
+          <select id="f-stage">
+            <option value="explore">Explore an idea</option>
+            <option value="prototype">Build a prototype</option>
+            <option value="paper">Run a paper analysis</option>
+            <option value="tool">Share a tool with other labs</option>
+          </select>
+          <label for="f-question">Research goal</label>
+          <textarea id="f-question" maxlength="1200" required placeholder="What are you trying to learn or produce?"></textarea>
+          <label for="f-plan">Code task: exact inputs, units and output</label>
+          <textarea id="f-plan" maxlength="2400" required placeholder="Name the function, its inputs (names, types, shapes, units) and what it returns."></textarea>
+          <label for="f-check">Your independent check <span class="hint">(step 3)</span></label>
+          <textarea id="f-check" maxlength="1400" placeholder="A hand calculation, synthetic data with a planted answer, or an invariant."></textarea>
+          <label for="f-expected">Acceptance criteria</label>
+          <textarea id="f-expected" maxlength="1400" placeholder="What output, tolerance or behaviour counts as a pass?"></textarea>
+          <div class="row"><button type="submit" id="build-prompt" class="go">Build the prompt</button></div>
+          <p id="task-status" class="status" role="status"></p>
+        </form>
+        <div class="review-pane">
+          <h3>Prompt for your AI assistant</h3>
+          <p class="note" id="stage-guidance"></p>
+          <label for="code-prompt">Copy this into ChatGPT, Claude, Copilot or the assistant you already use</label>
+          <textarea id="code-prompt" class="prompt-box" spellcheck="false"></textarea>
+          <div class="row">
+            <button type="button" id="copy-code">Copy prompt</button>
+            <span class="status" id="code-copy-status" role="status"></span>
+          </div>
+          <p class="note">The prompt states the task, your check and the format you want back, and nothing else. In our experiments, extra instructions and reviewer roles cost tokens without adding accuracy.</p>
+        </div>
+      </div>
+
+      <div class="tool">
+        <div class="panel" id="format-panel">
+          <h3><span class="num" aria-hidden="true">2</span>Check the format</h3>
+          <label for="code-input">Paste the assistant’s reply or just the code</label>
+          <textarea id="code-input" class="prompt-box" spellcheck="false" placeholder="def integrate(rows, *, time_unit):&#10;    ..."></textarea>
+          <div class="stage tight">
+            <div><label for="fc-func">Function it should define</label><input id="fc-func" autocomplete="off" spellcheck="false" placeholder="e.g. integrate"></div>
+            <div><label for="fc-inputs">Variables that hold your data</label><input id="fc-inputs" autocomplete="off" spellcheck="false" placeholder="e.g. df, t, counts"></div>
+          </div>
+          <div class="row"><button type="button" class="go" id="run-format">Check format</button></div>
+          <p class="status result-line" id="format-result" role="status"></p>
+        </div>
+        <div class="review-pane">
+          <h3>If the format check finds a problem</h3>
+          <p class="note">Re-ask once with the problem pasted in. When the format is fine, run your own check and record what happened below.</p>
+          <div id="reask-output" hidden>
+            <label for="reask-prompt">Re-ask prompt</label>
+            <textarea id="reask-prompt" class="prompt-box" spellcheck="false"></textarea>
+            <div class="row">
+              <button type="button" id="copy-reask">Copy re-ask prompt</button>
+              <span class="status" id="reask-copy-status" role="status"></span>
+            </div>
+          </div>
+          <p class="note">This is a quick check of the code’s shape that runs in your browser. It is not a Python interpreter and it cannot tell whether the science is right; only step 3 can.</p>
+        </div>
+      </div>
+
       <details id="ai-settings" class="panel settings">
-        <summary>API settings</summary>
-        <p>Use your own provider account. A review sends the task brief; next steps also send the selected branch. Your key stays in this tab until you clear it or reload.</p>
+        <summary>Optional AI features · API settings</summary>
+        <p>The plan review and the next-step suggestions call a model with your own provider account. A review sends the task brief; next steps also send the selected branch. Your key stays in this tab until you clear it or reload.</p>
         <div class="stage">
           <div><label for="ai-provider">Provider</label>
             <select id="ai-provider"><option value="openai">OpenAI</option><option value="anthropic">Anthropic</option><option value="custom">Custom · OpenAI-compatible</option></select>
@@ -49,77 +198,68 @@
         </div>
       </details>
 
-      <div class="tool">
-        <form class="panel" id="task-form">
-          <h2>Define the task</h2>
-          <label for="f-title">Project name</label>
-          <input id="f-title" maxlength="90" required autocomplete="off">
-          <label for="f-stage">Research stage</label>
-          <select id="f-stage">
-            <option value="explore">Explore an idea</option>
-            <option value="prototype">Build a prototype</option>
-            <option value="paper">Run a paper analysis</option>
-            <option value="tool">Share a tool with other labs</option>
-          </select>
-          <label for="f-question">Research goal</label>
-          <textarea id="f-question" maxlength="1200" required placeholder="What are you trying to learn or produce?"></textarea>
-          <label for="f-plan">Code task, inputs and outputs</label>
-          <textarea id="f-plan" maxlength="2400" required placeholder="Name one change, a representative input, relevant units, and the output."></textarea>
-          <label for="f-check">Independent check</label>
-          <textarea id="f-check" maxlength="1400" placeholder="A hand calculation, synthetic case with known truth, or trusted reference."></textarea>
-          <label for="f-expected">Acceptance criteria</label>
-          <textarea id="f-expected" maxlength="1400" placeholder="What output, tolerance or behavior would count as a pass?"></textarea>
-          <p class="note">Leave the check or acceptance criteria open if you need help designing them.</p>
-          <label class="inline-check"><input type="checkbox" id="ai-verify"> Check findings in a second model request</label>
-          <div class="row"><button type="submit" id="run-review" class="go">Run six-lens AI review</button><button type="button" id="preview-task">Preview task prompt</button></div>
-          <p class="status" id="review-status" role="status"></p>
-          <p id="task-status" class="status" role="status"></p>
-        </form>
-
-        <div class="review-pane">
-          <h2>Review before coding</h2>
-          <p class="note" id="stage-guidance"></p>
-          <div id="ai-review-result"></div>
-          <details><summary>Six review questions</summary><ul class="lens-list" id="lens-list"></ul></details>
-          <div id="task-output" hidden>
-            <label for="task-prompt">Task review prompt</label>
-            <textarea id="task-prompt" class="prompt-box" aria-describedby="task-prompt-note"></textarea>
+      <details id="brainstorm" class="panel optional">
+        <summary>Optional · Ask AI what to test before coding (experimental)</summary>
+        <p class="caveat"><strong>Treat this as a list of ideas for checks, not as evidence.</strong> When models reviewed finished code (E9), only 2% of their complaints pointed at a real bug. This review looks at your plan before any code exists, which E9 did not test. E10 measures whether it helps on scientific tasks; until those results are in, confirm every finding with a check you trust.</p>
+        <div class="tool">
+          <div>
+            <label class="inline-check"><input type="checkbox" id="ai-verify"> Check findings in a second model request</label>
             <div class="row">
-              <button type="button" id="copy-task">Copy task prompt</button>
-              <span class="status" id="task-copy-status" role="status"></span>
+              <button type="button" id="run-review">Run six-lens plan review</button>
+              <button type="button" id="preview-task">Show a copy-paste version</button>
             </div>
-            <p class="note" id="task-prompt-note">Edit the preview before copying if needed. Changes to the task regenerate this text.</p>
+            <p class="status" id="review-status" role="status"></p>
+            <p class="status" id="review-prompt-status" role="status"></p>
+            <details><summary>Six review questions</summary><ul class="lens-list" id="lens-list"></ul></details>
+            <div id="task-output" hidden>
+              <label for="task-prompt">Plan review prompt</label>
+              <textarea id="task-prompt" class="prompt-box" aria-describedby="task-prompt-note"></textarea>
+              <div class="row">
+                <button type="button" id="copy-task">Copy review prompt</button>
+                <span class="status" id="task-copy-status" role="status"></span>
+              </div>
+              <p class="note" id="task-prompt-note">Edit before copying if needed. Changes to the task regenerate this text.</p>
+            </div>
+          </div>
+          <div class="review-pane">
+            <h3>Review of your plan</h3>
+            <div id="ai-review-result"></div>
           </div>
         </div>
-      </div>
+      </details>
     </div>
   </section>
 
   <section class="band rule" id="map">
     <div class="in">
-      <h2>Research map</h2>
-      <p class="lede">Select a point in the map to record a decision or what happened when you ran a check. Select the parent to try a different branch.</p>
+      <p class="kicker">Steps 3 and 4</p>
+      <h2>Run your check, record it, fix with the exact error</h2>
+      <p class="lede">Run your check yourself; this page never runs code. Record what happened on the map. A failed result turns into a fix prompt with the exact output. Select an earlier point to try a different branch.</p>
       <div class="mapwrap">
         <div class="mapbox scroll" id="map-box"><svg id="map-svg" role="group" aria-label="Research branches"></svg></div>
         <div class="stage branch-panels">
           <div class="panel">
-            <h3 id="selected-title"></h3>
+            <h3><span class="num" aria-hidden="true">3</span>Record what happened</h3>
+            <p class="kicker small">Selected point</p>
+            <p class="selected-title" id="selected-title"></p>
             <p class="note selected-note" id="selected-note"></p>
             <form id="entry-form">
               <label for="entry-type">Entry type</label>
-              <select id="entry-type"><option value="decision">Decision</option><option value="result">Result</option></select>
+              <select id="entry-type"><option value="result">Result of a check</option><option value="decision">Decision</option></select>
               <label for="entry-title">Entry title</label>
-              <input id="entry-title" maxlength="90" placeholder="e.g. Check a three-row example" required autocomplete="off">
+              <input id="entry-title" maxlength="90" placeholder="e.g. Ran the three-reading check" required autocomplete="off">
               <label for="entry-note">Notes</label>
-              <textarea id="entry-note" maxlength="1800" placeholder="Why you chose this approach, or what actually happened." required></textarea>
+              <textarea id="entry-note" maxlength="1800" placeholder="What you ran, or why you chose this approach." required></textarea>
               <div id="result-fields" hidden>
-                <label for="entry-outcome">Reported outcome</label>
+                <label for="entry-outcome">Outcome</label>
                 <select id="entry-outcome">
                   <option value="">Choose an outcome</option>
                   <option value="pass">Passed the stated check</option>
                   <option value="fail">Failed the stated check</option>
                   <option value="inconclusive">Inconclusive</option>
                 </select>
+                <label for="entry-message">Exact output or error message</label>
+                <textarea id="entry-message" maxlength="2000" spellcheck="false" placeholder="AssertionError: integrate(...) returned 3.0, expected 7.0"></textarea>
                 <label for="entry-evidence">Evidence reference</label>
                 <input id="entry-evidence" maxlength="1200" placeholder="Command, output path or commit (optional)" autocomplete="off">
               </div>
@@ -128,11 +268,20 @@
               <p id="entry-status" class="status" role="status"></p>
             </form>
           </div>
-
           <div class="review-pane">
-            <h3>Continue this branch</h3>
+            <h3><span class="num" aria-hidden="true">4</span>Fix with the exact error</h3>
+            <p class="note" id="fix-note"></p>
+            <div id="fix-output" hidden>
+              <label for="fix-prompt">Fix prompt</label>
+              <textarea id="fix-prompt" class="prompt-box" spellcheck="false"></textarea>
+              <div class="row">
+                <button type="button" id="copy-fix">Copy fix prompt</button>
+                <span class="status" id="fix-copy-status" role="status"></span>
+              </div>
+            </div>
+            <h3 class="sub">Plan the next step</h3>
             <p class="note" id="branch-hint"></p>
-            <div class="row"><button type="button" class="go" id="run-steps">Suggest next steps with AI</button></div>
+            <div class="row"><button type="button" id="run-steps">Suggest next steps with AI</button></div>
             <p class="status" id="steps-status" role="status"></p>
             <div id="ai-step-result"></div>
             <label for="branch-prompt">Branch prompt</label>
@@ -142,62 +291,69 @@
               <button type="button" id="download-branch">Download branch Markdown</button>
               <span class="status" id="branch-copy-status" role="status"></span>
             </div>
-            <p class="note" id="branch-prompt-note">Edit the preview before copying if needed. Changing the selected branch regenerates this text.</p>
+            <p class="note" id="branch-prompt-note">The Markdown handoff lets a labmate see the check, the exact outputs and the path you chose.</p>
           </div>
         </div>
       </div>
     </div>
   </section>
 
-  <section class="band rule" id="why"><div class="in">
-    <h2>Why review AI-written research code?</h2>
-    <div class="stage"><div><h3>Explore an idea quickly</h3>
-      <p>A scientist can ask for a prototype and try it on three observations in minutes. For exploratory work, record the assumption and hand-check one output before expanding the analysis.</p></div>
-      <div><h3>Catch errors that look plausible</h3>
-      <p>The worked example gives 3 V·s when the code assumes evenly spaced measurements. The same points give 7 V·s using their actual times. Both programs finish successfully. An independent answer reveals which result fits the scientific question.</p></div></div>
-    <p class="note">For a paper, keep the input, run command and tolerance with the result. For a shared lab tool, have another researcher install it and reproduce the check.</p>
-  </div></section>
+  <section class="band rule" id="evidence">
+    <div class="in">
+      <p class="kicker">Evidence</p>
+      <h2>What we tested</h2>
+      <p class="lede">Every number on this page comes from experiments in the repository, with code, per-task logs and a blinded human rating sheet. Correctness means passing the benchmark’s unit tests.</p>
+      <div class="scroll"><table class="study-table">
+        <caption>Completed: E1–E9 on HumanEval+ and DS-1000</caption>
+        <thead><tr><th scope="col">Experiment</th><th scope="col">Question</th><th scope="col">Small model (qwen2.5-coder 7B)</th><th scope="col">Large model (Muse Spark 1.2)</th></tr></thead>
+        <tbody>
+          <tr><th scope="row">E1</th><td>Plain prompt (A), checklist (B) or four reviewer perspectives plus a rewrite (C)?</td><td>A 54% · B 49% · C 43% (C vs A p = 0.001)</td><td>A 85% · B 82.5% · C 82.5% (no significant difference); C used 6.4× the tokens</td></tr>
+          <tr><th scope="row">E2</th><td>Does 4k tokens of unrelated project code hurt?</td><td>No accuracy change; 12–18× input tokens</td><td>No accuracy change; 2× price</td></tr>
+          <tr><th scope="row">E3, E7</th><td>Do longer or terser instructions help?</td><td>Terse ≥ short ≥ long (not significant); long took 2.8× the time</td><td>Terse ≥ short ≥ long (not significant)</td></tr>
+          <tr><th scope="row">E4</th><td>Does pasting relevant documentation help?</td><td>No effect (46% = 46%)</td><td>84% → 88% (not significant)</td></tr>
+          <tr><th scope="row">E5</th><td>Can the multi-perspective workflow be repaired cheaply?</td><td>43% → 52%, still not above the plain prompt</td><td>No effect</td></tr>
+          <tr><th scope="row">E6</th><td>Run the code on visible examples and send the error back (D); automatic format check</td><td>D 57.5%, best; fixed 4, broke 0. Format check: 43% → 50%</td><td>D 86% vs A 85%; format check never fired</td></tr>
+          <tr><th scope="row">E8</th><td>How many runs are needed?</td><td>Single-run gaps of 3–22 points; five runs: checklist worse (48% vs 59%, p &lt; 0.001)</td><td>40% of single-run comparisons ranked A and B wrongly or tied</td></tr>
+          <tr><th scope="row">E9</th><td>Is the reviewers’ advice correct and useful?</td><td>98% said “No issues” on failing drafts</td><td>337 claims: 28% wrong, 39% partly true, 31% true but not needed, 2% a real error</td></tr>
+        </tbody></table></div>
+      <div class="scroll"><table class="study-table">
+        <caption>In progress: E10 on scientific tasks</caption>
+        <thead><tr><th scope="col">Question</th><th scope="col">Comparison</th><th scope="col">Status</th></tr></thead>
+        <tbody>
+          <tr><td>Does reviewing the plan before coding catch scientific mistakes that code review missed?</td><td>Plain prompt; this site’s six-lens plan review; the researcher’s check in the prompt; check plus review; the four-step pipeline. Three tasks (irregular integration, decay fit with background, temperature cleaning) scored on hand-computed hidden cases.</td><td>Tasks validated and harness tested without a model. Model runs pending.</td></tr>
+        </tbody></table></div>
+      <ul class="resource-list">
+        <li><strong>Experiments.</strong> <a href="https://github.com/Rewind-2004/ai-research-collaborate/tree/main/experiments">Code, data and logs for E1–E10</a> · <a href="https://github.com/Rewind-2004/ai-research-collaborate/blob/main/docs/results.md">Results summary</a></li>
+        <li><strong>Scientific tasks.</strong> <a href="https://github.com/Rewind-2004/ai-research-collaborate/tree/main/experiments/sci_tasks">E10 tasks and hidden cases</a> · <a href="https://github.com/Rewind-2004/ai-research-collaborate/tree/main/benchmarks/time-series-integration">Runnable integration example</a></li>
+        <li><strong>Study design.</strong> <a href="https://github.com/Rewind-2004/ai-research-collaborate/blob/main/docs/proposal.md">Proposal</a> · <a href="https://github.com/Rewind-2004/ai-research-collaborate/blob/main/docs/guide.md">One-page guide</a></li>
+        <li><strong>Practice references.</strong> <a href="https://doi.org/10.1371/journal.pcbi.1005510">Good enough practices in scientific computing</a> and <a href="https://doi.org/10.1371/journal.pcbi.1005412">Ten simple rules for making research software more robust</a></li>
+      </ul>
+      <div class="scroll"><table class="study-table">
+        <caption>Proposal deliverables</caption><thead><tr><th scope="col">Outcome</th><th scope="col">Available here</th><th scope="col">Status</th></tr></thead>
+        <tbody>
+          <tr><td>Distil best practices</td><td>Four-step guide and two don’ts, each tied to an experiment</td><td>E1–E9 complete</td></tr>
+          <tr><td>Help researchers follow them</td><td>Workbench: plain prompt, in-browser format check, result log and fix prompts; stage playbook</td><td>Available; researcher pilot planned</td></tr>
+          <tr><td>Share data and tests</td><td>Benchmark tasks, three scientific tasks with hidden cases, evaluators and per-task logs</td><td>Available</td></tr>
+          <tr><td>Test the plan review</td><td>Six-lens review, labelled experimental</td><td>E10 runs pending</td></tr>
+        </tbody></table></div>
+    </div>
+  </section>
+
   <section class="band rule" id="playbook">
     <div class="in">
-      <h2>Playbook by research stage</h2>
+      <p class="kicker">Playbook</p>
+      <h2>Habits by research stage</h2>
       <p class="lede">Use these checklists and templates when a task needs more than a quick sanity check.</p>
+      <p class="note">Where a template asks an AI to review code, treat its findings as candidates and confirm each with a check: in E9 most review comments were wrong or unnecessary.</p>
       <div class="tabs" role="group" aria-label="Playbook stage" id="tabs"></div>
       <div class="stage" id="stage-pane"></div>
     </div>
   </section>
-
-  <section class="band rule" id="evidence">
-    <div class="in">
-      <h2>Worked example and evidence</h2>
-      <p class="lede">The integration example uses synthetic measurements and hand-calculated answers. Try it in the workbench or run the evaluator in the repository.</p>
-      <ul class="resource-list">
-        <li><strong>Runnable example.</strong> <a href="https://github.com/Rewind-2004/research-compass/blob/c03f4c4c8ebbe7af5b866ba37d7a2505bef17aca/benchmarks/time-series-integration/README.md">Integrate irregular time-series data</a></li>
-        <li><strong>Study design.</strong> <a href="https://github.com/Rewind-2004/research-compass/blob/c03f4c4c8ebbe7af5b866ba37d7a2505bef17aca/docs/proposal.md">Read the proposal on GitHub</a></li>
-        <li><strong>Practice references.</strong> <a href="https://doi.org/10.1371/journal.pcbi.1005510">Good enough practices in scientific computing</a> and <a href="https://doi.org/10.1371/journal.pcbi.1005412">Ten simple rules for making research software more robust</a></li>
-      </ul>
-      <div class="scroll"><table class="study-table">
-        <caption>Planned experiments</caption>
-        <thead><tr><th>Question</th><th>Comparison</th><th>Measure</th></tr></thead>
-        <tbody>
-          <tr><td>Which practices improve scientific correctness?</td><td>Direct request, verification first, verification plus six-lens review</td><td>Held-out test passes, critical errors, time and tokens</td></tr>
-          <tr><td>How much project context helps?</td><td>The same edit embedded in small and larger repositories; supply targeted or full context</td><td>Correct edits, invented APIs, unrelated changes</td></tr>
-          <tr><td>Does prompt length matter?</td><td>Short and expanded instructions with the same facts and requirements</td><td>Task success, tokens and follow-up turns</td></tr>
-          <tr><td>Which findings deserve attention?</td><td>Known-error and clean tasks with one review pass or an additional checking pass</td><td>Issues caught, unsupported findings, time spent reviewing</td></tr>
-        </tbody></table></div>
-      <div class="scroll"><table class="study-table">
-        <caption>Proposal deliverables</caption><thead><tr><th>Outcome</th><th>Available here</th><th>Evaluation status</th></tr></thead>
-        <tbody>
-          <tr><td>Share best practices and reusable templates</td><td>Four-stage playbook, task and branch prompts</td><td>Researcher pilot planned</td></tr>
-          <tr><td>Share data and tests</td><td>Synthetic voltage series, reference implementation and evaluator</td><td>Runnable public cases; held-out study planned</td></tr>
-          <tr><td>Review a plan and compare alternatives</td><td>Six AI findings, prioritized actions and selectable approaches</td><td>Available with a configured API</td></tr>
-          <tr><td>Revise next steps as results arrive</td><td>Generate suggestions from the selected branch and record a new decision</td><td>Available with a configured API</td></tr>
-        </tbody></table></div>
-    </div>
-  </section>
 </main>
 
-<footer class="band"><div class="in"><p>Research Compass · <a href="https://github.com/Rewind-2004/research-compass">GitHub repository</a></p></div></footer>
+<footer class="band"><div class="in"><p>Research Compass · <a href="https://github.com/Rewind-2004/ai-research-collaborate">GitHub repository</a></p></div></footer>
 <script src="workbench.js"></script>
+<script src="checks.js"></script>
 <script src="ai.js"></script>
 <script src="review-ui.js"></script>
 <script src="script.js"></script>

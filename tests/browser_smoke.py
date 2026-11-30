@@ -2,6 +2,7 @@
 import functools
 import json
 import os
+import re
 import threading
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -56,6 +57,26 @@ def exercise(browser, origin):
     expect(page.locator("#project-status")).to_contain_text("Worked example")
     expect(page.locator("#ai-review-result")).to_contain_text("written in advance")
     assert not calls
+    # Step 1: a plain prompt carrying the researcher's check, built without any API.
+    expect(page.locator("#code-prompt")).to_have_value(re.compile(r"7 V·s.*Return only the code", re.S))
+    page.locator("#build-prompt").click()
+    expect(page.locator("#task-status")).to_contain_text("includes your independent check")
+    # Step 2: the local format check turns a problem into a re-ask prompt.
+    page.locator("#code-input").fill("Here you go:\n```python\nrows = [(0, 0), (1, 2)]\ndef integrate(rows, *, time_unit):\n    return 0\n```")
+    page.locator("#fc-func").fill("integrate")
+    page.locator("#fc-inputs").fill("rows")
+    page.locator("#run-format").click()
+    expect(page.locator("#format-result")).to_contain_text("Do not create or overwrite rows")
+    expect(page.locator("#reask-prompt")).to_have_value(re.compile(r"def integrate"))
+    page.locator("#code-input").fill("def integrate(rows, *, time_unit):\n    return 0")
+    page.locator("#run-format").click()
+    expect(page.locator("#format-result")).to_contain_text("No format problem")
+    expect(page.locator("#reask-output")).to_be_hidden()
+    # Step 4: selecting the failed result yields a fix prompt with its exact output.
+    expect(page.locator("#fix-output")).to_be_hidden()
+    page.get_by_role("button", name="Result: Fixed step gave 3 V·s").click()
+    expect(page.locator("#fix-prompt")).to_have_value(re.compile(r"My check failed:\n  AssertionError: .*returned 3\.0, expected 7\.0"))
+    assert not calls
     page.locator("#ai-settings summary").click()
     page.locator("#ai-provider").select_option("anthropic")
     expect(page.locator("#ai-model")).to_have_value("claude-sonnet-5-5")
@@ -63,6 +84,7 @@ def exercise(browser, origin):
     page.locator("#ai-endpoint").fill("https://lab.example/v1")
     page.locator("#ai-model").fill("lab-fixture")
     page.locator("#ai-key").fill(TOKEN)
+    page.locator("#brainstorm > summary").click()
     page.locator("#ai-verify").check()
     page.locator("#run-review").click()
     expect(page.locator("#ai-review-result")).to_contain_text(review["actions"][0])
@@ -150,6 +172,7 @@ def check_official_provider(browser, origin, provider, endpoint):
     page.locator("#ai-provider").select_option(provider)
     page_model = page.locator("#ai-model").input_value()
     page.locator("#ai-key").fill(TOKEN)
+    page.locator("#brainstorm > summary").click()
     page.locator("#ai-verify").uncheck()
     page.locator("#run-review").click()
     expect(page.locator("#ai-review-result")).to_contain_text(review["actions"][0])
@@ -173,4 +196,4 @@ if __name__ == "__main__":
             finally:
                 browser.close()
                 server.shutdown()
-    print("Browser review, verification, branch, persistence and mobile checks passed.")
+    print("Browser guide steps, review, verification, branch, persistence and mobile checks passed.")

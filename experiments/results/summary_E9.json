@@ -1,0 +1,120 @@
+{
+ "local": {
+  "reviews": 480,
+  "flagged": 7,
+  "no_issues": 473,
+  "correct": {
+   "partly": 2,
+   "no": 4,
+   "yes": 1
+  },
+  "useful": {
+   "low": 2,
+   "none": 5
+  },
+  "claims": 30,
+  "claim_cat": {
+   "3": 25,
+   "1": 3,
+   "2": 2
+  },
+  "points": 30,
+  "points_correct": 3,
+  "points_high": 0,
+  "flagged_on_pass": 3,
+  "fail_reviews": 220,
+  "fail_no_issues": 216,
+  "fail_caught": 0,
+  "fail_drafts": 55,
+  "fail_drafts_caught": 0,
+  "fail_drafts_fixed": 1,
+  "by_perspective": {
+   "scientific validity": {
+    "flagged": 0,
+    "high": 0,
+    "wrong": 0
+   },
+   "reliability": {
+    "flagged": 2,
+    "high": 0,
+    "wrong": 2
+   },
+   "reproducibility": {
+    "flagged": 0,
+    "high": 0,
+    "wrong": 0
+   },
+   "creativity": {
+    "flagged": 5,
+    "high": 0,
+    "wrong": 2
+   }
+  }
+ },
+ "muse-spark-1.2": {
+  "reviews": 480,
+  "flagged": 117,
+  "no_issues": 363,
+  "correct": {
+   "no": 14,
+   "partly": 84,
+   "yes": 19
+  },
+  "useful": {
+   "none": 19,
+   "low": 90,
+   "high": 8
+  },
+  "claims": 337,
+  "claim_cat": {
+   "3": 95,
+   "2": 130,
+   "0": 8,
+   "1": 104
+  },
+  "points": 337,
+  "points_correct": 112,
+  "points_high": 9,
+  "flagged_on_pass": 89,
+  "fail_reviews": 72,
+  "fail_no_issues": 44,
+  "fail_caught": 4,
+  "fail_drafts": 18,
+  "fail_drafts_caught": 4,
+  "fail_drafts_fixed": 0,
+  "by_perspective": {
+   "scientific validity": {
+    "flagged": 9,
+    "high": 2,
+    "wrong": 1
+   },
+   "reliability": {
+    "flagged": 59,
+    "high": 6,
+    "wrong": 1
+   },
+   "reproducibility": {
+    "flagged": 8,
+    "high": 0,
+    "wrong": 1
+   },
+   "creativity": {
+    "flagged": 41,
+    "high": 0,
+    "wrong": 11
+   }
+  }
+ },
+ "judge_consistency": {
+  "n": 40,
+  "overall_correct": {
+   "agree": 0.825,
+   "kappa": 0.6354166666666665
+  },
+  "overall_useful": {
+   "agree": 0.825,
+   "kappa": 0.5789473684210525
+  }
+ },
+ "human": {}
+}

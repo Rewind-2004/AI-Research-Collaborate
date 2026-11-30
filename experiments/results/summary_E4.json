@@ -1,0 +1,68 @@
+{
+ "pass_rate": {
+  "none": 0.456,
+  "irrelevant": 0.456,
+  "relevant": 0.456
+ },
+ "tests": {
+  "relevant vs none": {
+   "n": 90.0,
+   "rate_a": 0.4556,
+   "rate_b": 0.4556,
+   "b_only": 9.0,
+   "a_only": 9.0,
+   "p": 1.0
+  },
+  "irrelevant vs none": {
+   "n": 90.0,
+   "rate_a": 0.4556,
+   "rate_b": 0.4556,
+   "b_only": 8.0,
+   "a_only": 8.0,
+   "p": 1.0
+  },
+  "relevant vs irrelevant": {
+   "n": 90.0,
+   "rate_a": 0.4556,
+   "rate_b": 0.4556,
+   "b_only": 9.0,
+   "a_only": 9.0,
+   "p": 1.0
+  }
+ },
+ "by_library": {
+  "Numpy": {
+   "none": 0.361,
+   "irrelevant": 0.5,
+   "relevant": 0.444
+  },
+  "Pandas": {
+   "none": 0.474,
+   "irrelevant": 0.395,
+   "relevant": 0.421
+  },
+  "Scipy": {
+   "none": 0.625,
+   "irrelevant": 0.5,
+   "relevant": 0.562
+  }
+ },
+ "cost": {
+  "none": {
+   "in_tokens": 480.0,
+   "out_tokens": 50.0,
+   "seconds": 16.0
+  },
+  "irrelevant": {
+   "in_tokens": 871.0,
+   "out_tokens": 56.0,
+   "seconds": 17.0
+  },
+  "relevant": {
+   "in_tokens": 869.0,
+   "out_tokens": 61.0,
+   "seconds": 17.0
+  }
+ },
+ "recreate_share": 0.238
+}

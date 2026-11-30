@@ -1,0 +1,59 @@
+{
+ "pass_rate": {
+  "A": {
+   "ds1000": 0.25,
+   "humaneval+": 0.833,
+   "all": 0.542
+  },
+  "C": {
+   "ds1000": 0.05,
+   "humaneval+": 0.817,
+   "all": 0.433
+  },
+  "C_skip": {
+   "ds1000": 0.217,
+   "humaneval+": 0.817,
+   "all": 0.517
+  },
+  "C_fixed": {
+   "ds1000": 0.217,
+   "humaneval+": 0.833,
+   "all": 0.525
+  }
+ },
+ "tests": {
+  "C_skip vs C": {
+   "rate_a": 0.4333,
+   "rate_b": 0.5167,
+   "b_only": 10.0,
+   "a_only": 0.0,
+   "p": 0.002
+  },
+  "C_fixed vs C": {
+   "rate_a": 0.4333,
+   "rate_b": 0.525,
+   "b_only": 13.0,
+   "a_only": 2.0,
+   "p": 0.0074
+  },
+  "C_skip vs A": {
+   "rate_a": 0.5417,
+   "rate_b": 0.5167,
+   "b_only": 1.0,
+   "a_only": 4.0,
+   "p": 0.375
+  },
+  "C_fixed vs A": {
+   "rate_a": 0.5417,
+   "rate_b": 0.525,
+   "b_only": 3.0,
+   "a_only": 5.0,
+   "p": 0.7266
+  }
+ },
+ "all_no_issues": 0.867,
+ "recreate": {
+  "C": 0.75,
+  "C_fixed": 0.25
+ }
+}

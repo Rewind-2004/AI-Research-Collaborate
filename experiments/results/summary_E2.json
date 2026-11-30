@@ -1,0 +1,56 @@
+{
+ "pass_rate": {
+  "A": {
+   "+4k tokens unrelated code": 0.583,
+   "no extra context": 0.55
+  },
+  "B": {
+   "+4k tokens unrelated code": 0.483,
+   "no extra context": 0.5
+  },
+  "C": {
+   "+4k tokens unrelated code": 0.5,
+   "no extra context": 0.417
+  }
+ },
+ "tests": {
+  "A": {
+   "n": 60.0,
+   "rate_a": 0.55,
+   "rate_b": 0.5833,
+   "b_only": 4.0,
+   "a_only": 2.0,
+   "p": 0.6875
+  },
+  "B": {
+   "n": 60.0,
+   "rate_a": 0.5,
+   "rate_b": 0.4833,
+   "b_only": 5.0,
+   "a_only": 6.0,
+   "p": 1.0
+  },
+  "C": {
+   "n": 60.0,
+   "rate_a": 0.4167,
+   "rate_b": 0.5,
+   "b_only": 6.0,
+   "a_only": 1.0,
+   "p": 0.125
+  }
+ },
+ "in_tokens": {
+  "A": {
+   "+4k tokens unrelated code": 5289.0,
+   "no extra context": 293.0
+  },
+  "B": {
+   "+4k tokens unrelated code": 5357.0,
+   "no extra context": 361.0
+  },
+  "C": {
+   "+4k tokens unrelated code": 32727.0,
+   "no extra context": 2778.0
+  }
+ }
+}

@@ -1,0 +1,25 @@
+# secrets and local environment
+.env
+.venv/
+__pycache__/
+*.pyc
+.ipynb_checkpoints/
+.DS_Store
+
+# presentation
+AI_Coding_for_Researchers_Proposal.pdf
+slides/
+slides.zip
+*.zip
+figures/
+
+# SciCode / 32B side runs: unfinished, not part of the reported results
+external/
+src/scicode_run.py
+src/modal_llm.py
+results/SC_*
+results/modal_calls.csv
+
+# run logs
+*.log
+results/.exec_slots/

@@ -1,4 +1,6 @@
-# AI Coding Support for Researchers: experiments (weeks 3–8)
+# AI Coding Support for Researchers: experiments
+
+This folder is the evidence behind the [Research Compass website](../index.html). The site's guide is [docs/guide.md](../docs/guide.md); a results summary is in [docs/results.md](../docs/results.md). Run the commands below from this folder.
 
 Does a structured prompting workflow help an LLM write correct research code?
 We compare the three workflows from the proposal on public coding benchmarks:
@@ -22,6 +24,7 @@ We compare the three workflows from the proposal on public coding benchmarks:
 | **E7** | Are terse instructions enough? | B and C with Chain-of-Draft style instructions (≤5 words per check) |
 | **E8** | How many runs are needed? | A and B, seeds 2–4 (5 runs with E1) |
 | **E9** | Is C's advice correct? useful? | every E1 review that raises an issue is rated by an LLM judge (Muse; sees the reference solution and the draft's test result) on *correct* (yes/partly/no) and *useful* (high/low/none); 40 judge items re-rated with another seed; blinded human sheet for 40 reviews |
+| **E10** | Does reviewing the *plan* before coding help on scientific tasks? | 3 scientific tasks with hidden hand-computed cases ([`sci_tasks/`](sci_tasks/)). **A** plain, **P** the website's six-lens plan review then code, **T** researcher's check stated in the prompt, **TP** check plus plan review, **D** T's answer + format check + run the check, exact error back (≤2 rounds). Results pending; see [docs/results.md](../docs/results.md#e10-plan-review-on-scientific-tasks). |
 
 Correctness is measured by **running the benchmark's unit tests** on the generated code (pass@1).
 
@@ -139,6 +142,18 @@ export ANTHROPIC_API_KEY=sk-ant-...      # optional: same experiments with Claud
 Then open `notebooks/01…05_*.ipynb` (set `TAG = "claude-opus-5-5"` at the top to analyse the Claude runs).
 Figures are written to `figures/` (generated, not tracked). Raw per-task results (code, reviews, tokens, time) go to `results/*.jsonl`.
 
+E10 (plan review vs the guide on scientific tasks; no extra data needed):
+
+```bash
+cd src
+../.venv/bin/python e10.py --validate                         # tasks are sound, no model
+../.venv/bin/python e10.py --seeds 0 1 2 3 4 5 6 7 8 9         # local model
+../.venv/bin/python e10.py --model muse-spark-1.2 --seeds 0 1 2 3 4 5 6 7 8 9 --workers 8
+../.venv/bin/python e10.py --analyse --model muse-spark-1.2   # results/summary_E10__muse-spark-1.2.json
+../.venv/bin/python e10.py --model mock-naive --results-dir /tmp/e10   # dry run without an API
+python -m unittest discover -s ../tests                        # E10 checks used in CI
+```
+
 E9 (advice rating):
 
 ```bash
@@ -159,6 +174,10 @@ src/build_background.py  documentation snippets for E4
 src/fix_synthesis.py     E5: re-run C's synthesis with a format-preserving prompt
 src/rate_advice.py       E9: LLM-judge + human rating of C's reviews
 src/format_check.py      static format check from the recommendations (step 2), no model call
+                         (the website's checks.js is a browser port)
+src/e10.py               E10: plan review vs the guide on scientific tasks (run, --analyse, --validate)
+src/sci_tasks.py         E10 task briefs, researcher checks and trap keywords
+src/build_fit_cases.py   writes sci_tasks/fit_decay/hidden.json from planted parameters
 src/test_grounded.py     E6: workflow D (execution feedback) and the format guard
 src/make_figures.py      two-model figures (m_*, r1-r5_*) + results/summary_models.json
 src/analysis.py          plotting / stats helpers for notebooks
@@ -166,4 +185,6 @@ notebooks/               one notebook per experiment
 data/                    benchmark files (HumanEval+, DS-1000) + valid task ids
 results/                 per-task results (*.jsonl), summaries, Muse spend ledger
 rating/                  blinded human rating sheet for E9 (open advice_rating.html, save CSVs here)
+sci_tasks/               E10 tasks: hidden cases, reference and two plausible wrong implementations each
+tests/                   E10 checks that need no model (run in CI)
 ```

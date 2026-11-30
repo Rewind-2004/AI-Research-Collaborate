@@ -11,3 +11,4 @@ cd "$(dirname "$0")/src"
 PY=../.venv/bin/python
 for E in E4 E1 E3 E2; do $PY run_experiments.py $E --model "$MODEL" --workers 8; done
 $PY fix_synthesis.py --model "$MODEL" --workers 8   # E5
+$PY e10.py --model "$MODEL" --seeds 0 1 2 3 4 5 6 7 8 9 --workers 8   # E10

@@ -1,0 +1,162 @@
+{
+ "model": "gemma4:26b",
+ "units": 30,
+ "workflows": {
+  "A": {
+   "n": 30,
+   "pass_rate": 0.9666666666666667,
+   "case_rate": 0.975,
+   "check_rate": 0.9666666666666667,
+   "calls": 1.0,
+   "tokens": 762.9,
+   "seconds": 27.494333333333334
+  },
+  "P": {
+   "n": 30,
+   "pass_rate": 0.9666666666666667,
+   "case_rate": 0.9642857142857143,
+   "check_rate": 0.9666666666666667,
+   "calls": 2.0,
+   "tokens": 3069.9,
+   "seconds": 83.22666666666667
+  },
+  "T": {
+   "n": 30,
+   "pass_rate": 0.8333333333333334,
+   "case_rate": 0.9821428571428571,
+   "check_rate": 1.0,
+   "calls": 1.0,
+   "tokens": 961.5,
+   "seconds": 27.422666666666665
+  },
+  "TP": {
+   "n": 30,
+   "pass_rate": 0.9666666666666667,
+   "case_rate": 0.9785714285714285,
+   "check_rate": 0.9666666666666667,
+   "calls": 2.0,
+   "tokens": 3300.3,
+   "seconds": 76.89466666666667
+  },
+  "D": {
+   "n": 30,
+   "pass_rate": 0.8333333333333334,
+   "case_rate": 0.9821428571428571,
+   "check_rate": 1.0,
+   "calls": 1.0,
+   "tokens": 961.5,
+   "seconds": 27.422666666666665
+  }
+ },
+ "by_task": {
+  "clean_temperatures": {
+   "A": "10/10",
+   "P": "10/10",
+   "T": "10/10",
+   "TP": "10/10",
+   "D": "10/10"
+  },
+  "fit_decay": {
+   "A": "9/10",
+   "P": "9/10",
+   "T": "5/10",
+   "TP": "9/10",
+   "D": "5/10"
+  },
+  "integrate": {
+   "A": "10/10",
+   "P": "10/10",
+   "T": "10/10",
+   "TP": "10/10",
+   "D": "10/10"
+  }
+ },
+ "tests": {
+  "P vs A": {
+   "n": 30,
+   "rate_a": 0.9666666666666667,
+   "rate_b": 0.9666666666666667,
+   "b_only": 1,
+   "a_only": 1,
+   "p": 1.0
+  },
+  "T vs A": {
+   "n": 30,
+   "rate_a": 0.9666666666666667,
+   "rate_b": 0.8333333333333334,
+   "b_only": 0,
+   "a_only": 4,
+   "p": 0.125
+  },
+  "TP vs T": {
+   "n": 30,
+   "rate_a": 0.8333333333333334,
+   "rate_b": 0.9666666666666667,
+   "b_only": 5,
+   "a_only": 1,
+   "p": 0.21875
+  },
+  "D vs T": {
+   "n": 30,
+   "rate_a": 0.8333333333333334,
+   "rate_b": 0.8333333333333334,
+   "b_only": 0,
+   "a_only": 0,
+   "p": 1.0
+  },
+  "D vs P": {
+   "n": 30,
+   "rate_a": 0.9666666666666667,
+   "rate_b": 0.8333333333333334,
+   "b_only": 0,
+   "a_only": 4,
+   "p": 0.125
+  },
+  "D vs A": {
+   "n": 30,
+   "rate_a": 0.9666666666666667,
+   "rate_b": 0.8333333333333334,
+   "b_only": 0,
+   "a_only": 4,
+   "p": 0.125
+  }
+ },
+ "trap_mentions": {
+  "clean_temperatures/fahrenheit_to_kelvin": 0.35,
+  "clean_temperatures/real_negative_values": 0.05,
+  "fit_decay/background": 1.0,
+  "fit_decay/starting_values": 1.0,
+  "integrate/uneven_sampling": 0.15,
+  "integrate/minute_conversion": 0.15
+ },
+ "hardest_cases": {
+  "A": {
+   "fit_decay/seconds_scale": 1,
+   "fit_decay/milliseconds_scale": 1,
+   "fit_decay/slow_decay": 1,
+   "fit_decay/no_background": 1,
+   "fit_decay/irregular_times": 1
+  },
+  "P": {
+   "fit_decay/seconds_scale": 1,
+   "fit_decay/milliseconds_scale": 1,
+   "fit_decay/slow_decay": 1,
+   "fit_decay/no_background": 1,
+   "fit_decay/irregular_times": 1
+  },
+  "T": {
+   "fit_decay/slow_decay": 5
+  },
+  "TP": {
+   "fit_decay/seconds_scale": 1,
+   "fit_decay/milliseconds_scale": 1,
+   "fit_decay/slow_decay": 1,
+   "fit_decay/no_background": 1,
+   "fit_decay/irregular_times": 1
+  },
+  "D": {
+   "fit_decay/slow_decay": 5
+  }
+ },
+ "reviews_parsed": 0.6166666666666667
+}

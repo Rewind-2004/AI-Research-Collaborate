@@ -122,7 +122,13 @@ Check: &lt;paste the check&gt;. Fix the function; keep its name and inputs.</cod
   <section class="band rule" id="tool">
     <div class="in">
       <h2>Follow the steps on your own task</h2>
-      <p class="lede">Everything here runs in your browser and is saved only in this browser. Nothing is sent anywhere unless you use an optional AI feature with your own key.</p>
+      <p class="lede">This page never runs code. You move between three places: this page, the AI chat you already use, and your own Python. What you type stays in this browser.</p>
+      <ol class="howto" aria-label="How the workbench works">
+        <li><span class="where">On this page</span><strong>Describe the task.</strong> Copy the prompt the page writes for you.</li>
+        <li><span class="where">In your AI chat</span><strong>Paste the prompt.</strong> Bring the code it sends back to this page and check its format.</li>
+        <li><span class="where">In your own Python</span><strong>Run the code and your check.</strong> Then record here whether the check passed.</li>
+        <li><span class="where">Back in your AI chat</span><strong>If the check failed,</strong> paste the fix prompt this page writes from the exact error.</li>
+      </ol>
       <div class="row project-controls">
         <div>
           <label for="project-picker">Local project</label>
@@ -136,23 +142,24 @@ Check: &lt;paste the check&gt;. Fix the function; keep its name and inputs.</cod
 
       <div class="tool">
         <form class="panel" id="task-form">
-          <h3><span class="num" aria-hidden="true">1</span>Ask plainly</h3>
+          <h3><span class="num" aria-hidden="true">1</span>Describe the task</h3>
+          <p class="step-hint">The prompt on the right updates as you type.</p>
           <label for="f-title">Project name</label>
           <input id="f-title" maxlength="90" required autocomplete="off">
-          <label for="f-stage">Research stage</label>
+          <label for="f-stage">Research stage <span class="hint">(sets the tips shown with the prompt)</span></label>
           <select id="f-stage">
             <option value="explore">Explore an idea</option>
             <option value="prototype">Build a prototype</option>
             <option value="paper">Run a paper analysis</option>
             <option value="tool">Share a tool with other labs</option>
           </select>
-          <label for="f-question">Research goal</label>
+          <label for="f-question">What you want to find out</label>
           <textarea id="f-question" maxlength="1200" required placeholder="What are you trying to learn or produce?"></textarea>
-          <label for="f-plan">Code task: exact inputs, units and output</label>
+          <label for="f-plan">What the code should do <span class="hint">(inputs with names and units, and the output)</span></label>
           <textarea id="f-plan" maxlength="2400" required placeholder="Name the function, its inputs (names, types, shapes, units) and what it returns."></textarea>
-          <label for="f-check">Your independent check <span class="hint">(run in step 3; not put in the prompt)</span></label>
+          <label for="f-check">A check you can do without the code <span class="hint">(optional now; you run it in step 3)</span></label>
           <textarea id="f-check" maxlength="1400" placeholder="A hand calculation, synthetic data with a planted answer, or an invariant."></textarea>
-          <label for="f-expected">Acceptance criteria</label>
+          <label for="f-expected">What counts as a pass <span class="hint">(optional)</span></label>
           <textarea id="f-expected" maxlength="1400" placeholder="What output, tolerance or behaviour counts as a pass?"></textarea>
           <div class="row"><button type="submit" id="build-prompt" class="go">Build the prompt</button></div>
           <p id="task-status" class="status" role="status"></p>
@@ -160,20 +167,21 @@ Check: &lt;paste the check&gt;. Fix the function; keep its name and inputs.</cod
         <div class="review-pane">
           <h3>Prompt for your AI assistant</h3>
           <p class="note" id="stage-guidance"></p>
-          <label for="code-prompt">Copy this into ChatGPT, Claude, Copilot or the assistant you already use</label>
+          <label for="code-prompt">Copy this into ChatGPT, Claude, Copilot or whichever AI chat you use</label>
           <textarea id="code-prompt" class="prompt-box" spellcheck="false"></textarea>
           <div class="row">
             <button type="button" id="copy-code">Copy prompt</button>
             <span class="status" id="code-copy-status" role="status"></span>
           </div>
-          <p class="note">The prompt states the task and the format you want back, and nothing else. Extra instructions and reviewer roles cost tokens without adding accuracy (E1–E7). Your check stays out on purpose: in E10, one check in the prompt made the model fit that example. Run it yourself in step 3.</p>
+          <p class="note">The prompt says what the code must do and what to send back, nothing more. Your check is left out on purpose; you run it yourself in step 3. <a href="#guide">Why</a></p>
         </div>
       </div>
 
       <div class="tool">
         <div class="panel" id="format-panel">
-          <h3><span class="num" aria-hidden="true">2</span>Check the format</h3>
-          <label for="code-input">Paste the assistant’s reply or just the code</label>
+          <h3><span class="num" aria-hidden="true">2</span>Check what came back</h3>
+          <p class="step-hint">Paste the AI chat’s reply. This catches broken or incomplete code before you run it.</p>
+          <label for="code-input">The reply, or just the code</label>
           <textarea id="code-input" class="prompt-box" spellcheck="false" placeholder="def integrate(rows, *, time_unit):&#10;    ..."></textarea>
           <div class="stage tight">
             <div><label for="fc-func">Function it should define</label><input id="fc-func" autocomplete="off" spellcheck="false" placeholder="e.g. integrate"></div>
@@ -183,8 +191,8 @@ Check: &lt;paste the check&gt;. Fix the function; keep its name and inputs.</cod
           <p class="status result-line" id="format-result" role="status"></p>
         </div>
         <div class="review-pane">
-          <h3>If the format check finds a problem</h3>
-          <p class="note">Re-ask once with the problem pasted in. When the format is fine, run your own check and record what happened below.</p>
+          <h3>If it finds a problem</h3>
+          <p class="note">Copy the prompt that appears here into your AI chat once. When the format is fine, go on to step 3.</p>
           <div id="reask-output" hidden>
             <label for="reask-prompt">Re-ask prompt</label>
             <textarea id="reask-prompt" class="prompt-box" spellcheck="false"></textarea>
@@ -193,7 +201,7 @@ Check: &lt;paste the check&gt;. Fix the function; keep its name and inputs.</cod
               <span class="status" id="reask-copy-status" role="status"></span>
             </div>
           </div>
-          <p class="note">This is a quick check of the code’s shape that runs in your browser. It is not a Python interpreter and it cannot tell whether the science is right; only step 3 can.</p>
+          <p class="note">This only checks the code’s shape. Whether the numbers are right is what step 3 is for.</p>
         </div>
       </div>
 
@@ -249,38 +257,40 @@ Check: &lt;paste the check&gt;. Fix the function; keep its name and inputs.</cod
 
   <section class="band rule" id="map">
     <div class="in">
-      <h2>Run your check, record it, fix with the exact error</h2>
-      <p class="lede">Run your check yourself; this page never runs code. Record what happened on the map. A failed result turns into a fix prompt with the exact output. Select an earlier point to try a different branch.</p>
+      <h2>Run your check, then record what happened</h2>
+      <p class="lede">Run the code and your check in your own Python, then save the result below. If it failed, step 4 writes a fix prompt from the exact error. Each attempt is added to the map, so you can go back to an earlier point and try another approach.</p>
+      <p class="map-caption" id="map-caption">Your attempts. Click one to select it.</p>
       <div class="mapwrap">
-        <div class="mapbox scroll" id="map-box"><svg id="map-svg" role="group" aria-label="Research branches"></svg></div>
+        <div class="mapbox scroll" id="map-box" aria-describedby="map-caption"><svg id="map-svg" role="group" aria-label="Research branches"></svg></div>
         <div class="stage branch-panels">
           <div class="panel">
             <h3><span class="num" aria-hidden="true">3</span>Record what happened</h3>
-            <p class="small-label">Selected point</p>
+            <p class="step-hint">The entry is added after the selected attempt.</p>
+            <p class="small-label">Selected attempt</p>
             <p class="selected-title" id="selected-title"></p>
             <p class="note selected-note" id="selected-note"></p>
             <form id="entry-form">
-              <label for="entry-type">Entry type</label>
-              <select id="entry-type"><option value="result">Result of a check</option><option value="decision">Decision</option></select>
-              <label for="entry-title">Entry title</label>
+              <label for="entry-type">What are you recording?</label>
+              <select id="entry-type"><option value="result">The result of running my check</option><option value="decision">A change of approach</option></select>
+              <label for="entry-title">Short title</label>
               <input id="entry-title" maxlength="90" placeholder="e.g. Ran the three-reading check" required autocomplete="off">
               <label for="entry-note">Notes</label>
               <textarea id="entry-note" maxlength="1800" placeholder="What you ran, or why you chose this approach." required></textarea>
               <div id="result-fields" hidden>
-                <label for="entry-outcome">Outcome</label>
+                <label for="entry-outcome">Did the check pass?</label>
                 <select id="entry-outcome">
                   <option value="">Choose an outcome</option>
-                  <option value="pass">Passed the stated check</option>
-                  <option value="fail">Failed the stated check</option>
+                  <option value="pass">Passed</option>
+                  <option value="fail">Failed</option>
                   <option value="inconclusive">Inconclusive</option>
                 </select>
-                <label for="entry-message">Exact output or error message</label>
+                <label for="entry-message">Exact output or error message <span class="hint">(paste it; step 4 uses it)</span></label>
                 <textarea id="entry-message" maxlength="2000" spellcheck="false" placeholder="AssertionError: integrate(...) returned 3.0, expected 7.0"></textarea>
-                <label for="entry-evidence">Evidence reference</label>
+                <label for="entry-evidence">Where to find it <span class="hint">(optional)</span></label>
                 <input id="entry-evidence" maxlength="1200" placeholder="Command, output path or commit (optional)" autocomplete="off">
               </div>
-              <div class="row"><button type="submit" id="add-entry">Add to selected branch</button></div>
-              <button type="button" id="delete-branch" class="small">Delete selected branch</button>
+              <div class="row"><button type="submit" id="add-entry" class="go">Save entry</button></div>
+              <button type="button" id="delete-branch" class="small">Delete the selected attempt and what follows it</button>
               <p id="entry-status" class="status" role="status"></p>
             </form>
           </div>
@@ -295,7 +305,8 @@ Check: &lt;paste the check&gt;. Fix the function; keep its name and inputs.</cod
                 <span class="status" id="fix-copy-status" role="status"></span>
               </div>
             </div>
-            <h3 class="sub">Plan the next step</h3>
+            <details class="more" id="more-next">
+            <summary>More: plan the next step or share this with a labmate</summary>
             <p class="note" id="branch-hint"></p>
             <div class="row"><button type="button" id="run-steps">Suggest next steps with AI</button></div>
             <p class="status" id="steps-status" role="status"></p>
@@ -307,7 +318,8 @@ Check: &lt;paste the check&gt;. Fix the function; keep its name and inputs.</cod
               <button type="button" id="download-branch">Download branch Markdown</button>
               <span class="status" id="branch-copy-status" role="status"></span>
             </div>
-            <p class="note" id="branch-prompt-note">The Markdown handoff lets a labmate see the check, the exact outputs and the path you chose.</p>
+            <p class="note" id="branch-prompt-note">The Markdown file shows a labmate the check, the exact outputs and the path you chose.</p>
+            </details>
           </div>
         </div>
       </div>

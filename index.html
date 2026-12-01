@@ -2,10 +2,11 @@
 <html lang="en">
 <head>
   <meta charset="utf-8">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; connect-src 'self' https: http://localhost:* http://127.0.0.1:*; base-uri 'none'; form-action 'none'">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; font-src 'self'; connect-src 'self' https: http://localhost:* http://127.0.0.1:*; base-uri 'none'; form-action 'none'">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Research Compass</title>
   <meta name="description" content="AI-written research code can run and still be wrong. Four steps that held up in controlled experiments, and a workbench to follow them.">
+  <link rel="preload" href="fonts/ibm-plex-sans-wght.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="stylesheet" href="style.css">
 </head>
 <body>
@@ -19,25 +20,42 @@
 <main>
   <section class="band hero" id="why">
     <div class="in">
-      <p class="kicker">AI coding for researchers</p>
       <h1>AI-written research code can run without an error and still be wrong.</h1>
       <p class="lede">Three voltage readings, two programs, no error messages. One assumes a reading every second; the other uses the real timestamps. Only a check you can work out by hand tells you which answer to trust.</p>
-      <div class="demo">
-        <div class="scroll"><table class="demo-data">
-          <caption>Logged readings</caption>
-          <thead><tr><th scope="col">Time (s)</th><th scope="col">Voltage (V)</th></tr></thead>
-          <tbody><tr><td>0</td><td>0</td></tr><tr><td>1</td><td>2</td></tr><tr><td>4</td><td>2</td></tr></tbody>
-        </table></div>
-        <div class="demo-card wrong">
-          <p class="demo-label">Assumes one reading per second</p>
-          <p class="demo-value">3 V·s</p>
-          <p>Finishes normally. Nothing looks wrong.</p>
-        </div>
-        <div class="demo-card right">
-          <p class="demo-label">Uses the real timestamps</p>
-          <p class="demo-value">7 V·s</p>
-          <p>Matches the hand calculation: 1&nbsp;s × 1&nbsp;V + 3&nbsp;s × 2&nbsp;V.</p>
-        </div>
+      <p class="demo-readings" id="demo-readings">The same three logged readings, (0&nbsp;s, 0&nbsp;V), (1&nbsp;s, 2&nbsp;V) and (4&nbsp;s, 2&nbsp;V), integrated two ways:</p>
+      <div class="demo" aria-describedby="demo-readings">
+        <figure class="demo-card wrong">
+          <svg viewBox="0 0 330 190" role="img" aria-labelledby="fig-wrong-t fig-wrong-d">
+            <title id="fig-wrong-t">Area if the readings are assumed one second apart</title><desc id="fig-wrong-d">The third reading is placed at 2 seconds instead of 4, so the shaded area is 1 plus 2, which is 3 volt-seconds.</desc>
+            <polygon class="fig-area-wrong" points="44,150 110,50 176,50 176,150"/>
+            <line class="fig-axis" x1="44" y1="150" x2="316" y2="150"/><line class="fig-axis" x1="44" y1="150" x2="44" y2="36"/>
+            <g class="fig-tick" text-anchor="middle"><text x="44" y="170">0</text><text x="110" y="170">1</text><text x="176" y="170">2</text><text x="242" y="170">3</text><text x="308" y="170">4</text></g>
+            <g class="fig-tick" text-anchor="end"><text x="36" y="154">0</text><text x="36" y="104">1</text><text x="36" y="54">2&#8239;V</text><text x="316" y="187">time (s)</text></g>
+            <polyline class="fig-trace" points="44,150 110,50 176,50"/>
+            <circle class="fig-point" cx="44" cy="150" r="4"/><circle class="fig-point" cx="110" cy="50" r="4"/><circle class="fig-point" cx="176" cy="50" r="4"/>
+          </svg>
+          <figcaption>
+            <p class="demo-value">3&nbsp;V<span class="unit-dot">·</span>s</p>
+            <p class="demo-label">Assumes one reading per second</p>
+            <p>Finishes normally. Nothing looks wrong.</p>
+          </figcaption>
+        </figure>
+        <figure class="demo-card right">
+          <svg viewBox="0 0 330 190" role="img" aria-labelledby="fig-right-t fig-right-d">
+            <title id="fig-right-t">Area with the real timestamps</title><desc id="fig-right-d">The readings sit at 0, 1 and 4 seconds, so the shaded area is 1 plus 6, which is 7 volt-seconds.</desc>
+            <polygon class="fig-area-right" points="44,150 110,50 308,50 308,150"/>
+            <line class="fig-axis" x1="44" y1="150" x2="316" y2="150"/><line class="fig-axis" x1="44" y1="150" x2="44" y2="36"/>
+            <g class="fig-tick" text-anchor="middle"><text x="44" y="170">0</text><text x="110" y="170">1</text><text x="176" y="170">2</text><text x="242" y="170">3</text><text x="308" y="170">4</text></g>
+            <g class="fig-tick" text-anchor="end"><text x="36" y="154">0</text><text x="36" y="104">1</text><text x="36" y="54">2&#8239;V</text><text x="316" y="187">time (s)</text></g>
+            <polyline class="fig-trace" points="44,150 110,50 308,50"/>
+            <circle class="fig-point" cx="44" cy="150" r="4"/><circle class="fig-point" cx="110" cy="50" r="4"/><circle class="fig-point" cx="308" cy="50" r="4"/>
+          </svg>
+          <figcaption>
+            <p class="demo-value">7&nbsp;V<span class="unit-dot">·</span>s</p>
+            <p class="demo-label">Uses the real timestamps</p>
+            <p>Matches the hand calculation: 1&nbsp;s × 1&nbsp;V + 3&nbsp;s × 2&nbsp;V.</p>
+          </figcaption>
+        </figure>
       </div>
       <ul class="stats" aria-label="Findings from our experiments">
         <li><strong>2%</strong> of 337 complaints from an AI reviewing its own code pointed at a real bug. 28% were wrong. <a href="#evidence">E9</a></li>
@@ -50,7 +68,6 @@
 
   <section class="band rule" id="guide">
     <div class="in">
-      <p class="kicker">Guide</p>
       <h2>Four steps that held up in nine experiments</h2>
       <p class="lede">We compared prompting workflows with a small local model (qwen2.5-coder 7B) and a large API model (Meta Muse Spark 1.2) on HumanEval+ and DS-1000 tasks that use NumPy, SciPy and pandas. Correctness was always measured by running unit tests.</p>
       <p class="flow"><strong>Plain prompt → format check → run your check → fix with the error.</strong> Re-run the check after every fix. Make extra calls only when something fails.</p>
@@ -104,7 +121,6 @@ Check: &lt;paste the check&gt;. Fix the function; keep its name and inputs.</cod
 
   <section class="band rule" id="tool">
     <div class="in">
-      <p class="kicker">Workbench</p>
       <h2>Follow the steps on your own task</h2>
       <p class="lede">Everything here runs in your browser and is saved only in this browser. Nothing is sent anywhere unless you use an optional AI feature with your own key.</p>
       <div class="row project-controls">
@@ -182,7 +198,7 @@ Check: &lt;paste the check&gt;. Fix the function; keep its name and inputs.</cod
       </div>
 
       <details id="ai-settings" class="panel settings">
-        <summary>Optional AI features · API settings</summary>
+        <summary>Optional: API settings for the AI features</summary>
         <p>The plan review and the next-step suggestions call a model with your own provider account. A review sends the task brief; next steps also send the selected branch. Your key stays in this tab until you clear it or reload.</p>
         <div class="stage">
           <div><label for="ai-provider">Provider</label>
@@ -200,7 +216,7 @@ Check: &lt;paste the check&gt;. Fix the function; keep its name and inputs.</cod
       </details>
 
       <details id="brainstorm" class="panel optional">
-        <summary>Optional · Ask AI what to test before coding (experimental)</summary>
+        <summary>Optional: ask AI what to test before coding (experimental)</summary>
         <p class="caveat"><strong>Treat this as a list of ideas for checks, not as evidence.</strong> When models reviewed finished code (E9), only 2% of their complaints pointed at a real bug. Reviewing the plan first did not help either: on three scientific tasks (E10) it did no better than a plain prompt on two models (97% vs 97% and 47% vs 60% of task runs) at three to four times the tokens, and about four in ten of its replies were not valid JSON, so this page could not show them. Confirm every finding with a check you trust.</p>
         <div class="tool">
           <div>
@@ -233,7 +249,6 @@ Check: &lt;paste the check&gt;. Fix the function; keep its name and inputs.</cod
 
   <section class="band rule" id="map">
     <div class="in">
-      <p class="kicker">Steps 3 and 4</p>
       <h2>Run your check, record it, fix with the exact error</h2>
       <p class="lede">Run your check yourself; this page never runs code. Record what happened on the map. A failed result turns into a fix prompt with the exact output. Select an earlier point to try a different branch.</p>
       <div class="mapwrap">
@@ -241,7 +256,7 @@ Check: &lt;paste the check&gt;. Fix the function; keep its name and inputs.</cod
         <div class="stage branch-panels">
           <div class="panel">
             <h3><span class="num" aria-hidden="true">3</span>Record what happened</h3>
-            <p class="kicker small">Selected point</p>
+            <p class="small-label">Selected point</p>
             <p class="selected-title" id="selected-title"></p>
             <p class="note selected-note" id="selected-note"></p>
             <form id="entry-form">
@@ -301,7 +316,6 @@ Check: &lt;paste the check&gt;. Fix the function; keep its name and inputs.</cod
 
   <section class="band rule" id="evidence">
     <div class="in">
-      <p class="kicker">Evidence</p>
       <h2>What we tested</h2>
       <p class="lede">Every number on this page comes from experiments in the repository, with code, per-task logs and a blinded human rating sheet. Correctness means passing the benchmark’s unit tests.</p>
       <div class="scroll"><table class="study-table">
@@ -346,7 +360,6 @@ Check: &lt;paste the check&gt;. Fix the function; keep its name and inputs.</cod
 
   <section class="band rule" id="playbook">
     <div class="in">
-      <p class="kicker">Playbook</p>
       <h2>Habits by research stage</h2>
       <p class="lede">Use these checklists and templates when a task needs more than a quick sanity check.</p>
       <p class="note">Where a template asks an AI to review code, treat its findings as candidates and confirm each with a check: in E9 most review comments were wrong or unnecessary.</p>

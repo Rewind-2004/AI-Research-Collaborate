@@ -103,11 +103,16 @@ The other failures (one each in A, P and TP) were slips that stop the code from 
 
 **What changed on the website.** The step 1 prompt no longer includes the researcher's check; the check is run in step 3, and the fix prompt shows it together with the error. Guide step 3 now says to keep the check out of the first prompt and to cover more than one scale.
 
-**Still to run.** qwen2.5-coder 7B, the small model of E1–E9, to see whether the pattern holds:
+**Next run: hypothesis stated before running (30 November 2026).** The T finding above was exploratory. On a second model, with the same tasks, seeds and settings, we expect:
+
+- on `fit_decay`, T and D pass fewer runs than A and AD;
+- the misses come from fixed starting values that suit the stated check.
+
+If the second model shows no such difference, the website change to the step 1 prompt still matches the guide and E6, but this experiment would no longer support it. Then we report that.
 
     cd experiments/src
-    python e10.py --seeds 0 1 2 3 4 5 6 7 8 9
-    python e10.py --analyse
+    python e10.py --model <second model> --seeds 0 1 2 3 4 5 6 7 8 9
+    python e10.py --analyse --model <second model>
 
 ## Limits
 

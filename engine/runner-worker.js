@@ -33,7 +33,11 @@ self.onmessage = async ({ data }) => {
     let result;
     if (op === 'init') result = { version: py.version };
     else {
-      if (NEEDS_PACKAGES.has(op)) await packages([payload.original, payload.code, payload.tests, payload.cases].filter(Boolean).join('\n'));
+      if (NEEDS_PACKAGES.has(op)) {
+        // Project modules the code imports may themselves import numpy, scipy or pandas: scan them too.
+        const projectCode = Object.entries(payload.files || {}).filter(([path]) => /\.py$/i.test(path)).map(([, text]) => text);
+        await packages([payload.original, payload.code, payload.tests, payload.cases, ...projectCode].filter(Boolean).join('\n'));
+      }
       result = JSON.parse(py.globals.get('rc_dispatch')(op, JSON.stringify(payload)));
     }
     self.postMessage({ id, ok: true, result });

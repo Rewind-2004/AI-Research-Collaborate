@@ -579,6 +579,147 @@ def rc_dispatch(op, payload):
         result = rc_compare_all(p.get("rel", 1e-9), p.get("abs", 0.0), p.get("limit", 4.0))
     elif op == "time":
         result = rc_time(p["which"], p["i"])
+    elif op == "project_graph":
+        result = rc_project_graph(p.get("files") or {}, p.get("data") or [])
     else:
         raise ValueError("unknown operation " + op)
     return json.dumps(result)
+
+
+# ---------- project map (deterministic: Python's own parser, no model) ----------
+
+def _notebook_source(text):
+    try:
+        nb = json.loads(text)
+    except ValueError:
+        return ""
+    cells = []
+    for cell in nb.get("cells", []):
+        if cell.get("cell_type") != "code":
+            continue
+        src = cell.get("source", "")
+        src = "".join(src) if isinstance(src, list) else str(src)
+        cells.append("\n".join(line for line in src.split("\n") if not line.lstrip().startswith(("%", "!"))))
+    return "\n".join(cells)
+
+
+def _module_names(path):
+    stem = path[:-3] if path.endswith(".py") else path.rsplit(".", 1)[0]
+    parts = [p for p in stem.split("/") if p]
+    if parts and parts[-1] == "__init__":
+        parts = parts[:-1]
+    return [".".join(parts[k:]) for k in range(len(parts))] if parts else []
+
+
+def rc_project_graph(files, data_paths):
+    """files: {path: text} for .py/.ipynb; data_paths: list of data file paths.
+    Returns file-level edges tagged 'seen' (an import or a resolved call in the code) or
+    'guessed' (a call matched only by name, or a string that mentions a data file's name)."""
+    modules = {}
+    parsed = {}
+    for path, text in files.items():
+        source = _notebook_source(text) if path.endswith(".ipynb") else text
+        try:
+            tree = ast.parse(source)
+        except SyntaxError as error:
+            parsed[path] = {"error": f"line {error.lineno}: {error.msg}"}
+            continue
+        parsed[path] = {"tree": tree}
+        if path.endswith(".py"):
+            for name in _module_names(path):
+                modules.setdefault(name, []).append(path)
+
+    def resolve(module, importer, level=0):
+        if level:
+            base = importer.split("/")[:-1]
+            base = base[: len(base) - (level - 1)] if level > 1 else base
+            module = ".".join(base + ([module] if module else []))
+        candidates = modules.get(module, [])
+        if not candidates:
+            return None, None
+        if len(candidates) == 1:
+            return candidates[0], "seen"
+        folder = importer.rsplit("/", 1)[0] if "/" in importer else ""
+        near = [c for c in candidates if (c.rsplit("/", 1)[0] if "/" in c else "") == folder]
+        return (near[0], "seen") if near else (candidates[0], "guessed")
+
+    defs = {}
+    for path, item in parsed.items():
+        if "tree" not in item:
+            continue
+        names = []
+        for node in item["tree"].body:
+            if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
+                names.append(node.name)
+                if isinstance(node, ast.ClassDef):
+                    names += [f"{node.name}.{b.name}" for b in node.body if isinstance(b, (ast.FunctionDef, ast.AsyncFunctionDef))]
+        defs[path] = names
+    by_name = {}
+    for path, names in defs.items():
+        for name in names:
+            if "." not in name:
+                by_name.setdefault(name, []).append(path)
+
+    edges = {}
+
+    def add(src, dst, kind, provenance, detail):
+        if not dst or dst == src:
+            return
+        key = (src, dst, kind, provenance)
+        entry = edges.setdefault(key, {"from": src, "to": dst, "kind": kind, "provenance": provenance, "details": []})
+        if detail and detail not in entry["details"] and len(entry["details"]) < 6:
+            entry["details"].append(detail)
+
+    data_by_base = {}
+    for d in data_paths:
+        data_by_base.setdefault(d.rsplit("/", 1)[-1].lower(), []).append(d)
+
+    for path, item in parsed.items():
+        tree = item.get("tree")
+        if tree is None:
+            continue
+        bound, aliases = {}, {}
+        for node in ast.walk(tree):
+            if isinstance(node, ast.Import):
+                for a in node.names:
+                    target, how = resolve(a.name, path)
+                    if target:
+                        add(path, target, "imports", how, f"import {a.name}")
+                        aliases[a.asname or a.name.split(".")[0]] = target if a.asname or "." not in a.name else None
+            elif isinstance(node, ast.ImportFrom):
+                target, how = resolve(node.module or "", path, node.level)
+                for a in node.names:
+                    sub, sub_how = resolve(((node.module + ".") if node.module else "") + a.name, path, node.level)
+                    if sub:  # "from pkg import module"
+                        add(path, sub, "imports", sub_how, f"from {node.module or '.'} import {a.name}")
+                        aliases[a.asname or a.name] = sub
+                    elif target:
+                        add(path, target, "imports", how, f"from {node.module or '.'} import {a.name}")
+                        bound[a.asname or a.name] = (target, a.name)
+        local = set(defs.get(path, []))
+        for node in ast.walk(tree):
+            if isinstance(node, ast.Call):
+                fn = node.func
+                if isinstance(fn, ast.Name):
+                    name = fn.id
+                    if name in bound:
+                        add(path, bound[name][0], "calls", "seen", f"{bound[name][1]}()")
+                    elif name not in local and name in by_name:
+                        others = [p for p in by_name[name] if p != path]
+                        if len(others) == 1:
+                            add(path, others[0], "calls", "guessed", f"{name}() (same name)")
+                elif isinstance(fn, ast.Attribute) and isinstance(fn.value, ast.Name) and aliases.get(fn.value.id):
+                    target = aliases[fn.value.id]
+                    if fn.attr in defs.get(target, []):
+                        add(path, target, "calls", "seen", f"{fn.value.id}.{fn.attr}()")
+            elif isinstance(node, ast.Constant) and isinstance(node.value, str) and 2 < len(node.value) < 300:
+                text = node.value.replace("\\", "/").lower()
+                base = text.rsplit("/", 1)[-1]
+                same_name = data_by_base.get(base, [])
+                exact = [d for d in same_name if text.endswith(d.lower())]
+                for d in (exact or same_name):
+                    add(path, d, "reads", "guessed", f'mentions "{node.value[:60]}"')
+    return {
+        "files": {p: {"defs": defs.get(p, []), "error": item.get("error")} for p, item in parsed.items()},
+        "edges": list(edges.values()),
+    }

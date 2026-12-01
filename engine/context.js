@@ -64,11 +64,19 @@
 
   const human = n => n < 1024 ? n + ' B' : n < 1048576 ? (n / 1024).toFixed(1) + ' KB' : (n / 1048576).toFixed(1) + ' MB';
 
-  function mapText(entries, budget = 12000) {
+  /* Files a file uses, from the project graph (imports, resolved calls, data files it names). */
+  function uses(graph, path) {
+    if (!graph || !graph.edges) return [];
+    return [...new Set(graph.edges.filter(e => e.from === path).map(e => e.to))];
+  }
+
+  function mapText(entries, budget = 12000, graph = null) {
     let out = '';
     for (const e of entries) {
       const head = `${e.path} (${human(e.size)}${e.status === 'binary' ? ', not text' : ''})`;
-      const body = e.summary ? '\n' + e.summary.split('\n').map(l => '    ' + l).join('\n') : '';
+      const used = uses(graph, e.path);
+      const summary = [e.summary, used.length ? 'uses: ' + used.join(', ') : ''].filter(Boolean).join('\n');
+      const body = summary ? '\n' + summary.split('\n').map(l => '    ' + l).join('\n') : '';
       if (out.length + head.length + body.length > budget) { out += `\n... ${entries.length} files in total; the rest are not shown`; break; }
       out += (out ? '\n' : '') + head + body;
     }
@@ -110,13 +118,36 @@
     return out;
   }
 
+  /* Add what the chosen files depend on: imports and calls seen in the code, and data files they
+     name (only their first lines are sent). Returns the additions with the reason for each. */
+  function withDependencies(paths, graph, max = 8) {
+    if (!graph || !graph.edges) return [];
+    const chosen = new Set(paths);
+    const added = [];
+    for (const e of graph.edges) {
+      if (chosen.size >= max) break;
+      if (!chosen.has(e.from) || chosen.has(e.to)) continue;
+      if (e.provenance !== 'seen' && e.kind !== 'reads') continue;
+      chosen.add(e.to);
+      added.push({ path: e.to, why: `${e.kind === 'reads' ? 'named in' : e.kind === 'calls' ? 'called from' : 'imported by'} ${e.from}` });
+    }
+    return added;
+  }
+
+  /* Files that use any of these files (seen in code): what a change to them could affect. */
+  function usedBy(graph, paths) {
+    if (!graph || !graph.edges) return [];
+    const set = new Set(paths);
+    return [...new Set(graph.edges.filter(e => set.has(e.to) && !set.has(e.from) && e.provenance === 'seen').map(e => e.from))];
+  }
+
   function dataNotes(files, paths) {
     const byPath = new Map(files.map(f => [f.path, f]));
     return paths.filter(p => DATA.test(p) && byPath.get(p)?.text)
       .map(p => `${p}:\n` + byPath.get(p).text.split(/\r?\n/).slice(0, 4).join('\n')).join('\n\n');
   }
 
-  const api = { buildMap, mapText, gather, runFiles, dataNotes, summarize, pySignatures, wanted, human };
+  const api = { buildMap, mapText, uses, withDependencies, usedBy, gather, runFiles, dataNotes, summarize, pySignatures, wanted, human };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else globalThis.CompassContext = api;
 })();

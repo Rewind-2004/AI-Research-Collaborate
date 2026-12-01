@@ -13,6 +13,7 @@
     for (const [word, positions] of Object.entries(index)) for (const p of positions) words[p] = word;
     return words.filter(Boolean).join(' ');
   }
+  const shortId = url => (typeof url === 'string' ? (url.match(/W\d+$/) || [null])[0] : null);
   const clip = (text, n) => (text && text.length > n ? text.slice(0, n).replace(/\s+\S*$/, '') + '…' : text || '');
   const stripTags = text => String(text || '').replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim();
 
@@ -20,7 +21,7 @@
     const url = new URL('https://api.openalex.org/works');
     url.searchParams.set('search', query);
     url.searchParams.set('per_page', '8');
-    url.searchParams.set('select', 'id,display_name,publication_year,cited_by_count,doi,abstract_inverted_index,primary_location,authorships');
+    url.searchParams.set('select', 'id,display_name,publication_year,cited_by_count,doi,abstract_inverted_index,primary_location,authorships,referenced_works');
     if (key) url.searchParams.set('api_key', key);
     const r = await fetchImpl(url.href, { signal, credentials: 'omit', referrerPolicy: 'no-referrer' });
     if (!r.ok) throw new Error('OpenAlex returned HTTP ' + r.status + (r.status === 429 ? ' (daily free budget used up; add a free OpenAlex key in the API tab)' : ''));
@@ -29,6 +30,7 @@
       count: data.meta?.count ?? null, source: 'OpenAlex',
       works: (data.results || []).map(w => ({
         title: w.display_name, year: w.publication_year, cited: w.cited_by_count,
+        oaId: shortId(w.id), refs: (w.referenced_works || []).map(shortId).filter(Boolean),
         url: w.doi || w.id, doi: w.doi ? w.doi.replace(/^https?:\/\/doi.org\//, '') : '',
         venue: w.primary_location?.source?.display_name || '',
         authors: (w.authorships || []).slice(0, 3).map(a => a.author?.display_name).filter(Boolean),
@@ -69,6 +71,16 @@
   const NOVELTY = ['already done', 'partly explored', 'little prior work found'];
   const PRIOR = ['strong', 'some', 'thin'];
   const FEASIBLE = ['good starting project', 'ambitious but workable', 'high risk', 'likely intractable for now'];
+  const CONTRIBUTION = ['higher', 'faster', 'stronger', 'cheaper', 'broader'];
+  const SKILL = ['have', 'learn', 'unclear'];
+
+  /* Citation links among the papers found: A -> B when A's reference list contains B. */
+  function citationLinks(works) {
+    const byOa = new Map(works.filter(w => w.oaId).map(w => [w.oaId, w.id]));
+    const links = [];
+    for (const w of works) for (const ref of w.refs || []) if (byOa.has(ref) && byOa.get(ref) !== w.id) links.push({ from: w.id, to: byOa.get(ref) });
+    return links;
+  }
 
   function validateReport(v) {
     if (!v || typeof v !== 'object') return 'a JSON object';
@@ -157,15 +169,24 @@
         value[key] = list.filter(item => { const ok = item && ids.has(item.id); if (!ok) dropped++; return ok; });
       }
       for (const key of ['gaps', 'first_steps', 'ask_yourself']) if (!Array.isArray(value[key])) value[key] = [];
+      // Comparison rows must name a paper that was found; cells are free text from abstracts.
+      const rows = Array.isArray(value.comparison) ? value.comparison : [];
+      value.comparison = rows.filter(row => { const ok = row && ids.has(row.id); if (!ok && row) dropped++; return ok; }).slice(0, 6);
+      const c = value.contribution && typeof value.contribution === 'object' ? value.contribution : {};
+      value.contribution = { types: (Array.isArray(c.types) ? c.types : []).map(t => String(t).toLowerCase()).filter(t => CONTRIBUTION.includes(t)), explain: typeof c.explain === 'string' ? c.explain : '' };
+      value.skills = (Array.isArray(value.skills) ? value.skills : []).filter(k => k && typeof k.skill === 'string').map(k => ({ skill: k.skill, status: SKILL.includes(k.status) ? k.status : 'unclear', why: typeof k.why === 'string' ? k.why : '' })).slice(0, 8);
+      value.your_idea = value.your_idea && typeof value.your_idea === 'object' ? value.your_idea : null;
       value.dropped = dropped;
       event.detail = `${value.novelty}; prior knowledge ${value.prior_knowledge}; ${value.feasibility}` + (dropped ? `; removed ${dropped} reference${dropped > 1 ? 's' : ''} to papers not in the results` : '');
       return value;
     });
 
-    return { mode: 'idea', input, plan, works, signals, report, usage, events };
+    const links = citationLinks(works);
+    signals.links = links.length;
+    return { mode: 'idea', input, plan, works, links, signals, report, usage, events };
   }
 
-  const api = { explore, abstractFromIndex, validateReport, NOVELTY, PRIOR, FEASIBLE };
+  const api = { explore, abstractFromIndex, validateReport, citationLinks, NOVELTY, PRIOR, FEASIBLE, CONTRIBUTION };
   if (isNode) module.exports = api;
   else globalThis.CompassIdeas = api;
 })();

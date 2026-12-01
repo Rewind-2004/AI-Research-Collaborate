@@ -97,6 +97,26 @@ class Consistency(unittest.TestCase):
         reply = 'I will check {edge cases} first.\n```json\n{"lenses": [{"id": "data"}], "actions": []}\n``` Done.'
         self.assertEqual(e10.parse_review(reply)["lenses"], [{"id": "data"}])
 
+    def test_trap_keywords_on_real_review_wording(self):
+        # Phrases taken from gemma4:26b reviews in a trial run (E10, integrate task).
+        task = TASKS["integrate"]
+        hit = e10.trap_mentions(task, "Ensure the time_unit conversion logic is unit-tested against standard constants.")
+        self.assertTrue(hit["minute_conversion"])
+        miss = e10.trap_mentions(task, "Compare the sensor's Nyquist frequency to the known maximum frequency of the signal.")
+        self.assertFalse(miss["uneven_sampling"] or miss["minute_conversion"])
+
+    def test_analysis_recounts_traps_from_the_saved_review(self):
+        with tempfile.TemporaryDirectory() as d:
+            out = e10.run("mock-naive", [0], ["integrate"], 1, d)
+            rows = [json.loads(l) for l in out.open()]
+            for r in rows:
+                if r["workflow"] == "P":
+                    r["review"] = "Check the time_unit conversion."
+                    r["trap_mentions"] = {}          # stale stored value must not be used
+            out.write_text("".join(json.dumps(r) + "\n" for r in rows))
+            summary = e10.analyse("mock-naive", d)
+            self.assertEqual(summary["trap_mentions"]["integrate/minute_conversion"], 0.5)   # P yes, TP no
+
     def test_format_check(self):
         self.assertEqual(format_check("def f(x):\n    return x", func="f"), "")
         self.assertIn("define", format_check("x = 1", func="f"))

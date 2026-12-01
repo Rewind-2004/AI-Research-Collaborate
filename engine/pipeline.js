@@ -1,0 +1,479 @@
+/* The assistant's workflow for code. Each step follows a practice from our experiments or from
+   published methods (see docs/methods.md):
+     1. pick the project files the task touches (repository-map style context);
+     2. turn the request into an interface: name, inputs, units, assumptions;
+     3. write the code and, separately, the tests; neither writer sees the other's output;
+     4. format check, then run every test in the browser;
+     5. when an AI-written test fails, a checker that cannot see the code decides whether the
+        test's expected value is right; wrong tests are removed, unclear ones go to the person;
+     6. fix with the exact failing results, at most N rounds; a fix is kept only if it passes
+        everything the previous version passed (no regressions);
+     7. review: every finding must come with a test, and only findings whose test fails are shown
+        as confirmed.
+   Dependencies are injected so the workflow can be tested without a model or a browser. */
+(() => {
+  'use strict';
+  const isNode = typeof module !== 'undefined' && module.exports;
+  const Prompts = isNode ? require('./prompts.js') : globalThis.CompassPrompts;
+  const Context = isNode ? require('./context.js') : globalThis.CompassContext;
+  const Checks = isNode ? require('../checks.js') : globalThis.CompassChecks;
+  const LLM = isNode ? require('./llm.js') : globalThis.CompassLLM;
+
+  const DEPTH = {
+    quick: { label: 'Quick', fixRounds: 1, judge: false, lenses: [], candidates: 1 },
+    standard: { label: 'Standard', fixRounds: 2, judge: true, lenses: ['general'], candidates: 1 },
+    deep: { label: 'Deep', fixRounds: 3, judge: true, lenses: ['science', 'numerics'], candidates: 2 },
+  };
+  const FAILING = new Set(['fail', 'error', 'timeout']);
+  const KIND_LABEL = { known: 'Your check', hand: 'Worked by hand', scale: 'Different scales', property: 'Must always hold', edge: 'Edge case', finding: 'Review finding', other: 'Other check' };
+
+  /* ---------- test file helpers ---------- */
+
+  /* Split a test file into top-level blocks; comments directly above a def stay with it. */
+  function blocks(text) {
+    const lines = String(text).split('\n');
+    const out = [];
+    let current = { name: null, lines: [] };
+    let pendingComments = [];
+    const flush = () => { if (current.lines.length) out.push(current); };
+    for (const line of lines) {
+      const def = /^(?:async\s+)?def\s+(\w+)/.exec(line);
+      const topLevel = /^\S/.test(line);
+      if (topLevel && /^#/.test(line)) { pendingComments.push(line); continue; }
+      if (def || (topLevel && !/^(\)|\]|\})/.test(line))) {
+        flush();
+        current = { name: def ? def[1] : null, lines: [...pendingComments, line] };
+        pendingComments = [];
+      } else {
+        if (pendingComments.length) { current.lines.push(...pendingComments); pendingComments = []; }
+        current.lines.push(line);
+      }
+    }
+    if (pendingComments.length) current.lines.push(...pendingComments);
+    flush();
+    return out.map(b => ({ name: b.name, text: b.lines.join('\n').replace(/\s+$/, '') }));
+  }
+  function testSources(text) {
+    const map = {};
+    for (const b of blocks(text)) if (b.name && b.name.startsWith('test_')) map[b.name] = b.text;
+    return map;
+  }
+  function withoutTests(text, names) {
+    const drop = new Set(names);
+    return blocks(text).filter(b => !drop.has(b.name)).map(b => b.text).join('\n\n') + '\n';
+  }
+  function openQuestions(text) {
+    return [...String(text).matchAll(/#\s*OPEN QUESTION:\s*(.+)/gi)].map(m => m[1].trim());
+  }
+  function readable(name) {
+    return name.replace(/^test_(known|hand|scale|property|edge|finding)_?/, '').replace(/_/g, ' ').trim() || name;
+  }
+  function kindOf(name) {
+    const m = /^test_(known|hand|scale|property|edge|finding)/.exec(name);
+    return m ? m[1] : 'other';
+  }
+  const plural = (n, one, many = one + 's') => `${n} ${n === 1 ? one : many}`;
+  function validIdentifier(name) { return typeof name === 'string' && /^[A-Za-z_]\w*$/.test(name); }
+
+  function validateSpec(s) {
+    if (!s || !validIdentifier(s.function)) return 'a valid "function" name';
+    if (typeof s.signature !== 'string' || !s.signature.includes(s.function + '(')) return 'a "signature" that contains the function name';
+    return true;
+  }
+  function normalizeSpec(s) {
+    const spec = { ...s };
+    spec.signature = spec.signature.trim().replace(/:\s*$/, '');
+    if (!/^(async\s+)?def\s/.test(spec.signature)) spec.signature = 'def ' + spec.signature;
+    for (const key of ['inputs', 'assumptions', 'questions']) if (!Array.isArray(spec[key])) spec[key] = [];
+    return spec;
+  }
+
+  /* ---------- the run ---------- */
+
+  function createRun(deps) {
+    const { config, runner, signal, onEvent = () => {} } = deps;
+    const llm = deps.llm || LLM;
+    const usage = { calls: 0, input: 0, output: 0 };
+    const events = [];
+    let seq = 0;
+
+    function emit(event) { events.push(event); onEvent(event, events); }
+    function aborted() { if (signal && signal.aborted) throw new DOMException('Stopped', 'AbortError'); }
+    function tally(u) { usage.calls += 1; usage.input += u.input || 0; usage.output += u.output || 0; }
+
+    async function step(label, fn, info = {}) {
+      aborted();
+      const event = { id: ++seq, label, status: 'running', ...info, started: Date.now() };
+      emit(event);
+      try {
+        const result = await fn(event);
+        Object.assign(event, { status: event.status === 'running' ? 'done' : event.status, ms: Date.now() - event.started });
+        emit(event);
+        return result;
+      } catch (error) {
+        Object.assign(event, { status: 'failed', detail: error.message, ms: Date.now() - event.started });
+        emit(event);
+        throw error;
+      }
+    }
+    function skip(label, detail) { emit({ id: ++seq, label, status: 'skipped', detail }); }
+
+    async function ask(event, request, kind = 'text', validate) {
+      aborted();
+      const record = { prompt: request.system + '\n\n---\n\n' + request.user };
+      event.calls = (event.calls || []).concat(record);
+      if (kind === 'json') {
+        const r = await llm.chatJson(config, request, { signal }, validate);
+        tally(r.usage);
+        record.reply = r.text;
+        return r.value;
+      }
+      const r = await llm.chat(config, request, { signal });
+      tally(r.usage);
+      record.reply = r.text;
+      return r.text;
+    }
+
+    async function runSuite(code, tests, files, label) {
+      return step(label, async event => {
+        const out = await runner.suite({ code, tests, files });
+        if (!out.load.ok) {
+          event.detail = out.load.stage === 'tests' ? 'The tests could not be loaded.' : 'The code could not be loaded.';
+          event.status = 'failed';
+        } else {
+          const passed = out.results.filter(r => r.status === 'pass').length;
+          event.detail = `${passed} of ${out.results.length} checks passed`;
+          if (passed < out.results.length) event.status = 'warn';
+        }
+        event.run = out;
+        return out;
+      });
+    }
+
+    return { step, skip, ask, runSuite, usage, events, emit, aborted };
+  }
+
+  async function chooseContext(run, input) {
+    const files = input.files || [];
+    if (!files.length) {
+      run.skip('Read the project', 'No project files added. Add a folder in the Project tab so new code matches the rest of your project.');
+      return { context: [], runFiles: {}, dataNotes: '', chosen: [] };
+    }
+    const entries = Context.buildMap(files);
+    const known = new Set(entries.map(e => e.path));
+    const chosen = await run.step('Read the project', async event => {
+      const value = await run.ask(event, Prompts.selectFiles({ task: input.task, project: input.project, fileMap: Context.mapText(entries) }), 'json',
+        v => Array.isArray(v && v.files) ? true : 'a "files" list');
+      const picked = value.files.filter(f => f && known.has(f.path)).slice(0, 6);
+      event.detail = picked.length ? 'Using ' + picked.map(f => f.path).join(', ') : 'No project file is needed for this task.';
+      event.files = picked;
+      return picked;
+    });
+    const paths = chosen.map(f => f.path);
+    return { context: Context.gather(files, paths), runFiles: Context.runFiles(files, paths), dataNotes: Context.dataNotes(files, paths), chosen };
+  }
+
+  async function writeTests(run, input, spec, dataNotes) {
+    return run.step('Write independent tests', async event => {
+      const reply = await run.ask(event, Prompts.tests({ task: input.task, project: input.project, spec, knownCase: input.knownCase, dataNotes }));
+      const tests = LLM.extractCode(reply);
+      const names = Object.keys(testSources(tests));
+      if (!names.length) throw new Error('The model did not return any test functions. Try again or use a stronger model.');
+      event.detail = `${names.length} tests written without seeing the code` + (input.knownCase && !names.some(n => n.startsWith('test_known')) ? '. Your own check was not included; it will be added as a question.' : '');
+      return tests;
+    });
+  }
+
+  async function writeCode(run, input, spec, ctx, variant) {
+    return run.step(variant ? 'Write a second, independent version' : 'Write the code', async event => {
+      const request = Prompts.code({ task: input.task, project: input.project, context: ctx.context, spec, variant });
+      let code = LLM.extractCode(await run.ask(event, request));
+      const problem = Checks.formatCheck(code, spec.function, []);
+      if (problem) {
+        event.detail = 'Format check: ' + problem + ' Asked once more.';
+        code = LLM.extractCode(await run.ask(event, { system: request.system, user: Checks.reaskPrompt(code, problem), maxTokens: request.maxTokens }));
+      } else event.detail = 'Format check passed';
+      return code;
+    });
+  }
+
+  function summarize(results) {
+    const passed = new Set(results.filter(r => r.status === 'pass').map(r => r.name));
+    return { passed, failing: results.filter(r => FAILING.has(r.status)), flaky: results.filter(r => r.status === 'flaky') };
+  }
+
+  /* Shared by "Write code" and "Check my code": run, triage, fix, review. */
+  async function verify(run, input, state) {
+    const depth = DEPTH[input.depth] || DEPTH.standard;
+    const removed = [];       // tests removed because they were wrong or could not run
+    const unsure = [];        // failing tests whose expected value the checker could not settle
+    const verdicts = {};
+    const rounds = [];
+    let { code, tests } = state;
+    let out = await run.runSuite(code, tests, state.runFiles, 'Run the tests');
+
+    // A test file that does not load is repaired once, then the run continues.
+    if (!out.load.ok && out.load.stage === 'tests') {
+      tests = await run.step('Repair the tests', async event => {
+        const request = Prompts.tests({ task: input.task, project: input.project, spec: state.spec, knownCase: input.knownCase, dataNotes: state.dataNotes });
+        request.user += '\n\nYour previous tests could not run:\n' + out.load.error + '\nReturn corrected tests.';
+        return LLM.extractCode(await run.ask(event, request));
+      });
+      out = await run.runSuite(code, tests, state.runFiles, 'Run the tests again');
+    }
+
+    // Tests that crash inside their own code cannot judge anything: remove them.
+    const dropBroken = () => {
+      const broken = out.results.filter(r => r.status === 'broken');
+      if (!broken.length) return;
+      const sources = testSources(tests);
+      for (const r of broken) removed.push({ name: r.name, kind: kindOf(r.name), reason: 'The check itself could not run: ' + r.message.split('\n').slice(-1)[0], source: sources[r.name] });
+      tests = withoutTests(tests, broken.map(r => r.name));
+      out = { ...out, results: out.results.filter(r => r.status !== 'broken') };
+    };
+    dropBroken();
+
+    // Remove tests (from the file and from any result lists) and record why.
+    const removeTests = (names, why, extra = {}) => {
+      if (!names.length) return;
+      const sources = testSources(tests);
+      for (const name of names) removed.push({ name, kind: kindOf(name), reason: why(name), work: verdicts[name]?.work, source: sources[name], ...extra });
+      tests = withoutTests(tests, names);
+      const drop = new Set(names);
+      out = { ...out, results: out.results.filter(r => !drop.has(r.name)) };
+      return drop;
+    };
+
+    // Which previously passing checks does a candidate break? AI-written tests that only passed on
+    // the earlier, wrong code are sent to the checker first, so they cannot veto a correct fix.
+    const regressions = async (next, extraNames = []) => {
+      const before = summarize(out.results).passed;
+      for (const n of extraNames) before.delete(n);
+      const after = next.load.ok ? summarize(next.results).passed : new Set();
+      let regressed = [...before].filter(n => !after.has(n));
+      const suspects = regressed.filter(n => kindOf(n) !== 'known' && verdicts[n]?.expectation !== 'right');
+      if (next.load.ok && suspects.length && depth.judge) {
+        const sources = testSources(tests);
+        await run.step('Check the tests the fix broke', async event => {
+          const value = await run.ask(event, Prompts.judge({ task: input.task, spec: state.spec, failures: suspects.map(n => ({ name: n, source: sources[n], message: (next.results.find(r => r.name === n) || {}).message || '' })) }), 'json',
+            v => Array.isArray(v && v.verdicts) ? true : 'a "verdicts" list');
+          for (const v of value.verdicts) if (v && v.test) verdicts[v.test] = v;
+          const wrong = suspects.filter(n => verdicts[n]?.expectation === 'wrong');
+          const dropped = removeTests(wrong, n => 'The test expected the wrong value; it passed only on the earlier, incorrect code. ' + (verdicts[n].reason || ''));
+          if (dropped) next.results = next.results.filter(r => !dropped.has(r.name));
+          regressed = regressed.filter(n => !wrong.includes(n));
+          event.detail = wrong.length ? `${plural(wrong.length, 'test')} had a wrong expected value and ${wrong.length === 1 ? 'was' : 'were'} removed` : 'The broken checks are right; the fix is rejected';
+        });
+      }
+      return { regressed, before, after };
+    };
+    const initial = out.load.ok ? out.results.map(r => ({ name: r.name, status: r.status, message: r.message })) : [];
+
+    let round = 0;
+    while (true) {
+      run.aborted();
+      const loadError = out.load.ok ? '' : out.load.error;
+      const { failing } = summarize(out.results);
+      if (!loadError && !failing.length) break;
+
+      // Decide which failures point at the code.
+      let fixable = loadError ? [] : failing.filter(r => kindOf(r.name) === 'known' || r.status === 'timeout');
+      const toJudge = loadError ? [] : failing.filter(r => !fixable.includes(r) && !(r.name in verdicts));
+      if (toJudge.length && depth.judge) {
+        const sources = testSources(tests);
+        await run.step('Check the failing tests', async event => {
+          const value = await run.ask(event, Prompts.judge({ task: input.task, spec: state.spec, failures: toJudge.map(r => ({ name: r.name, source: sources[r.name], message: r.message })) }), 'json',
+            v => Array.isArray(v && v.verdicts) ? true : 'a "verdicts" list');
+          for (const v of value.verdicts) if (v && v.test) verdicts[v.test] = v;
+          const wrong = toJudge.filter(r => verdicts[r.name]?.expectation === 'wrong');
+          for (const r of wrong) removed.push({ name: r.name, kind: kindOf(r.name), reason: 'The test expected the wrong value: ' + (verdicts[r.name].reason || ''), work: verdicts[r.name].work, source: sources[r.name] });
+          if (wrong.length) {
+            tests = withoutTests(tests, wrong.map(r => r.name));
+            out = { ...out, results: out.results.filter(r => !wrong.includes(r)) };
+          }
+          event.detail = `${toJudge.length - wrong.length} point at the code, ${wrong.length} had a wrong expected value`;
+        });
+      }
+      if (!loadError) {
+        const stillFailing = summarize(out.results).failing;
+        // Your own check and timeouts always count against the code; an AI test counts unless the
+        // checker found its expected value unclear (tests it found wrong were removed above).
+        fixable = depth.judge
+          ? stillFailing.filter(r => kindOf(r.name) === 'known' || r.status === 'timeout' || verdicts[r.name]?.expectation !== 'unsure')
+          : stillFailing;
+        for (const r of stillFailing) if (depth.judge && kindOf(r.name) !== 'known' && verdicts[r.name]?.expectation === 'unsure' && !unsure.some(u => u.name === r.name)) unsure.push({ name: r.name, title: readable(r.name), reason: verdicts[r.name].reason, work: verdicts[r.name].work });
+        if (!fixable.length) break;
+      }
+      if (round >= depth.fixRounds) break;
+      round += 1;
+
+      const sources = testSources(tests);
+      const failures = fixable.map(r => ({ name: r.name, source: sources[r.name], message: r.message }));
+      const candidate = await run.step(`Fix round ${round} of ${depth.fixRounds}`, async event => {
+        const rejected = rounds.filter(r => !r.accepted && r.reason).map(r => r.reason);
+        const reply = await run.ask(event, Prompts.fix({ task: input.task, spec: state.spec, codeText: code, failures, loadError, rejected }));
+        const next = LLM.extractCode(reply);
+        const problem = Checks.formatCheck(next, state.spec.function, []);
+        if (problem) { event.detail = 'The fix failed the format check: ' + problem; event.status = 'warn'; return null; }
+        event.detail = loadError ? 'Fixing the import error' : 'Fixing ' + failures.map(f => readable(f.name)).join(', ');
+        return next;
+      });
+      if (!candidate) { rounds.push({ round, accepted: false, reason: 'format check failed' }); continue; }
+      const next = await run.runSuite(candidate, tests, state.runFiles, `Run the tests after fix ${round}`);
+      const { regressed, before, after } = await regressions(next);
+      const improved = (!out.load.ok && next.load.ok) || [...after].filter(n => !before.has(n)).length > 0;
+      if (next.load.ok && !regressed.length && improved) {
+        rounds.push({ round, accepted: true, fixed: [...after].filter(n => !before.has(n)) });
+        code = candidate; out = next; dropBroken();
+      } else {
+        rounds.push({ round, accepted: false, reason: regressed.length ? 'it broke ' + regressed.map(readable).join(', ') : 'it fixed nothing', code: candidate });
+        run.emit({ id: Date.now(), label: `Kept the previous version`, status: 'warn', detail: 'The fix was rejected because ' + rounds.at(-1).reason + '.' });
+      }
+    }
+
+    // Verified review: findings count only when their test fails on the code.
+    let findings = [];
+    if (depth.lenses.length && out.load.ok) {
+      const passedNames = [...summarize(out.results).passed].map(readable);
+      const raw = await Promise.all(depth.lenses.map((lens, i) => run.step(depth.lenses.length > 1 ? `Review for bugs (${lens})` : 'Review for bugs', async event => {
+        const value = await run.ask(event, Prompts.review({ task: input.task, spec: state.spec, codeText: code, context: state.context, passed: passedNames, lens }), 'json',
+          v => Array.isArray(v && v.findings) ? true : 'a "findings" list');
+        const list = value.findings.filter(f => f && typeof f.title === 'string');
+        event.detail = list.length ? `${list.length} possible problem${list.length > 1 ? 's' : ''} to verify` : 'No problems that change a result';
+        return list.map((f, j) => ({ ...f, id: `test_finding_${i + 1}_${j + 1}` }));
+      })));
+      findings = raw.flat().filter(f => !/style|naming|docs?|comment|performance|refactor/i.test(f.category || ''));
+      const withTests = findings.filter(f => typeof f.test === 'string' && /def\s+test_\w*\s*\(/.test(f.test));
+      for (const f of findings) if (!withTests.includes(f)) Object.assign(f, { verified: 'no test', note: 'No test was given, so this was not checked.' });
+      if (withTests.length) {
+        const text = withTests.map(f => f.test.replace(/def\s+test_\w*\s*\(/, `def ${f.id}(`)).join('\n\n') + '\n';
+        const check = await run.runSuite(code, text, state.runFiles, 'Verify the review findings');
+        for (const f of withTests) {
+          const r = check.results.find(x => x.name === f.id);
+          f.result = r;
+          f.verified = !check.load.ok ? 'not checked' : !r ? 'not checked' : r.status === 'pass' ? 'not confirmed' : r.status === 'broken' ? 'not checked' : 'confirmed';
+        }
+        // Confirmed findings are fixed only if their expected value holds up and rounds remain.
+        let confirmed = withTests.filter(f => f.verified === 'confirmed');
+        if (confirmed.length && depth.judge) {
+          await run.step('Check the findings’ expected values', async event => {
+            const value = await run.ask(event, Prompts.judge({ task: input.task, spec: state.spec, failures: confirmed.map(f => ({ name: f.id, source: f.test, message: f.result.message })) }), 'json',
+              v => Array.isArray(v && v.verdicts) ? true : 'a "verdicts" list');
+            for (const v of value.verdicts) {
+              const f = confirmed.find(x => x.id === v?.test);
+              if (f && v.expectation === 'wrong') Object.assign(f, { verified: 'not confirmed', note: 'Its test expected the wrong value: ' + (v.reason || '') });
+              else if (f && v.expectation === 'unsure') f.note = 'The expected value depends on a choice only you can make: ' + (v.reason || '');
+            }
+            confirmed = confirmed.filter(f => f.verified === 'confirmed');
+            event.detail = `${confirmed.length} finding${confirmed.length === 1 ? '' : 's'} confirmed`;
+          });
+        }
+        const fixable = confirmed.filter(f => !f.note);
+        if (fixable.length && round < depth.fixRounds) {
+          round += 1;
+          const candidate = await run.step(`Fix round ${round} of ${depth.fixRounds}`, async event => {
+            event.detail = 'Fixing ' + fixable.map(f => f.title).join('; ');
+            const next = LLM.extractCode(await run.ask(event, Prompts.fix({ task: input.task, spec: state.spec, codeText: code, failures: fixable.map(f => ({ name: f.id, source: f.test, message: f.result.message })) })));
+            return Checks.formatCheck(next, state.spec.function, []) ? null : next;
+          });
+          if (candidate) {
+            const allTests = tests + '\n\n' + fixable.map(f => f.test.replace(/def\s+test_\w*\s*\(/, `def ${f.id}(`)).join('\n\n') + '\n';
+            const next = await run.runSuite(candidate, allTests, state.runFiles, `Run all checks after fix ${round}`);
+            const { regressed, after } = await regressions(next);
+            const solved = fixable.filter(f => after.has(f.id));
+            if (next.load.ok && !regressed.length && solved.length) {
+              code = candidate;
+              out = { ...next, results: next.results.filter(r => !r.name.startsWith('test_finding')) };
+              for (const f of solved) f.fixed = true;
+              rounds.push({ round, accepted: true, fixed: solved.map(f => f.title) });
+            } else {
+              rounds.push({ round, accepted: false, reason: regressed.length ? 'it broke ' + regressed.map(readable).join(', ') : 'the findings still fail', code: candidate });
+            }
+          }
+        }
+      }
+    } else if (!depth.lenses.length) run.skip('Review for bugs', 'Quick mode skips the review. Choose Standard or Deep to include it.');
+
+    const { failing, flaky } = summarize(out.results);
+    const openFindings = findings.filter(f => f.verified === 'confirmed' && !f.fixed);
+    const status = !out.load.ok ? 'failed' : (!out.results.length ? 'failed' : (failing.length || flaky.length || openFindings.length || unsure.length) ? 'attention' : 'passed');
+    const sources = testSources(tests);
+    return {
+      status, code, tests, depth: depth.label, rounds, removed, unsure, findings, initial,
+      loadError: out.load.ok ? '' : out.load.error,
+      results: out.results.map(r => ({ ...r, kind: kindOf(r.name), label: KIND_LABEL[kindOf(r.name)], title: readable(r.name), source: sources[r.name] })),
+      openQuestions: openQuestions(tests),
+    };
+  }
+
+  async function writeCodeFlow(input, deps) {
+    const run = createRun(deps);
+    const depth = DEPTH[input.depth] || DEPTH.standard;
+    const ctx = await chooseContext(run, input);
+    const spec = await run.step('Plan the function', async event => {
+      const value = normalizeSpec(await run.ask(event, Prompts.spec({ task: input.task, project: input.project, context: ctx.context }), 'json', validateSpec));
+      event.detail = value.signature;
+      return value;
+    });
+    const jobs = [writeTests(run, input, spec, ctx.dataNotes), writeCode(run, input, spec, ctx, false)];
+    if (depth.candidates > 1) jobs.push(writeCode(run, input, spec, ctx, true));
+    const [tests, first, second] = await Promise.all(jobs);
+    let code = first;
+    let agreement = null;
+    if (second) {
+      // CodeT-style choice: run both independent versions on the same tests, keep the one that passes more.
+      const [a, b] = await run.step('Run both versions', async () => [
+        await deps.runner.suite({ code: first, tests, files: ctx.runFiles }),
+        await deps.runner.suite({ code: second, tests, files: ctx.runFiles }),
+      ]);
+      const pa = a.load.ok ? a.results.filter(r => r.status === 'pass').length : -1;
+      const pb = b.load.ok ? b.results.filter(r => r.status === 'pass').length : -1;
+      const same = a.load.ok && b.load.ok ? a.results.filter((r, i) => b.results[i] && (r.status === 'pass') === (b.results[i].status === 'pass')).length : 0;
+      agreement = { first: pa, second: pb, total: Math.max(a.results.length, b.results.length), same };
+      code = pb > pa ? second : first;
+      run.emit({ id: Date.now(), label: 'Compare the two versions', status: 'done', detail: `Version 1 passed ${Math.max(pa, 0)}, version 2 passed ${Math.max(pb, 0)}; they agreed on ${same} of ${agreement.total} checks. Kept version ${pb > pa ? 2 : 1}.` });
+    }
+    const result = await verify(run, input, { spec, code, tests, runFiles: ctx.runFiles, context: ctx.context, dataNotes: ctx.dataNotes });
+    return { mode: 'write', input, spec, context: ctx.chosen, agreement, ...result, usage: run.usage, events: run.events };
+  }
+
+  async function checkCodeFlow(input, deps) {
+    const run = createRun(deps);
+    const original = String(input.code || '').trim() + '\n';
+    const shape = await run.step('Read your code', async event => {
+      const info = await deps.runner.inspect(original);
+      if (!info.ok) { event.status = 'warn'; event.detail = `Syntax error on line ${info.error.line}: ${info.error.message}`; }
+      else event.detail = info.functions.length ? 'Found ' + info.functions.map(f => f.name).join(', ') : 'No functions found';
+      return info;
+    });
+    const ctx = await chooseContext(run, { ...input, task: input.description || 'Check this code:\n' + original.slice(0, 2000) });
+    if (shape.ok && !shape.functions.some(f => !f.signature.startsWith('class'))) {
+      const result = await run.step('Run your script', async event => {
+        const r = await deps.runner.script(original, ctx.runFiles);
+        event.detail = r.ok ? 'Ran without an error' : 'Stopped with an error';
+        if (!r.ok) event.status = 'warn';
+        return r;
+      });
+      return { mode: 'check', input, status: result.ok ? 'attention' : 'failed', script: result, code: original, original, results: [], findings: [], removed: [], unsure: [], rounds: [], openQuestions: [],
+        notice: 'Your code has no function to test, so it was only run once. Put the main calculation in a function (inputs in, result out) and check it again to get tests and a review.', usage: run.usage, events: run.events };
+    }
+    const spec = await run.step('Work out what it should do', async event => {
+      const request = Prompts.describeCode({ codeText: original, description: input.description });
+      let value = normalizeSpec(await run.ask(event, request, 'json', validateSpec));
+      const real = shape.ok ? shape.functions.find(f => f.name === value.function) : null;
+      if (shape.ok && !real) value = { ...value, function: shape.functions[0].name, signature: shape.functions[0].signature };
+      else if (real) value.signature = real.signature;
+      event.detail = value.signature;
+      return value;
+    });
+    const task = (input.description || spec.summary || '') + (input.description ? '' : ' (inferred from the code)');
+    const flowInput = { ...input, task };
+    const tests = await writeTests(run, flowInput, spec, ctx.dataNotes);
+    const result = await verify(run, flowInput, { spec, code: original, tests, runFiles: ctx.runFiles, context: ctx.context, dataNotes: ctx.dataNotes });
+    return { mode: 'check', input, spec, original, context: ctx.chosen, ...result, usage: run.usage, events: run.events };
+  }
+
+  const api = { DEPTH, KIND_LABEL, blocks, testSources, withoutTests, openQuestions, readable, kindOf, normalizeSpec, validateSpec, writeCode: writeCodeFlow, checkCode: checkCodeFlow };
+  if (isNode) module.exports = api;
+  else globalThis.CompassPipeline = api;
+})();

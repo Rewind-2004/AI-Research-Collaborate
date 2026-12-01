@@ -2,10 +2,10 @@
 
 **Website: https://rewind-2004.github.io/AI-Research-Collaborate/**
 
-AI tools let scientists write analysis code quickly, but code that runs without an error can still give a plausible wrong number. This repository combines a website for researchers with the controlled experiments behind its advice.
+AI tools let scientists write analysis code quickly, but code that runs without an error can still give a plausible wrong number. This repository combines a website that writes and checks research code for you with the controlled experiments behind its design.
 
-- **The website** (repository root) leads with a concrete failure, presents a four-step guide, and gives a workbench for following the steps on your own task. It is a static page that runs in the browser.
-- **The experiments** ([`experiments/`](experiments/)) compare prompting workflows on runnable coding tasks with a small local model and a large API model. E1–E9 are complete. E10 tests the website's plan review on scientific tasks.
+- **The website** (repository root) is an app with tabs. Connect a model in the **API** tab (OpenAI, Anthropic, Gemini, any OpenAI-compatible service, or Ollama on your computer). In the **Assistant** tab, describe the code you need, paste code to check, or describe a research idea. The assistant writes the code, writes tests separately without seeing the code, runs both in your browser with Pyodide, removes tests that expect the wrong value, fixes what fails, and confirms review findings with failing tests. For ideas it searches OpenAlex and judges novelty, prior knowledge and feasibility from the papers it found. How it works: [docs/methods.md](docs/methods.md).
+- **The experiments** ([`experiments/`](experiments/)) compare prompting workflows on runnable coding tasks with local and API models. E1–E10 are complete; their results set the assistant's rules.
 
 ## The four steps
 
@@ -20,31 +20,36 @@ Two don'ts: don't ask the model to review its own code (in E9, 2% of a large mod
 
 ## Try the website
 
-Visit https://rewind-2004.github.io/AI-Research-Collaborate/, or open `index.html` locally, or run `python -m http.server 8000` in this directory and visit `localhost:8000`. The first visit loads a worked example with synthetic data. The two branches show a fixed-step assumption giving 3 V·s and the actual timestamps giving 7 V·s.
+Visit https://rewind-2004.github.io/AI-Research-Collaborate/, or run `python -m http.server 8000` in this directory and visit `localhost:8000` (Python needs a web server, not a `file://` page). Without a model you can open two examples on the Assistant tab; their model replies are scripted, but the code and tests were really run.
 
-| Step | In the workbench |
+| Tab | What it is for |
 |---|---|
-| 1 | Fill in the task, your independent check and acceptance criteria. Copy the plain prompt (it leaves your check out) into the assistant you already use. |
-| 2 | Paste the reply. The in-browser format check ([`checks.js`](checks.js), a port of [`format_check.py`](experiments/src/format_check.py)) turns a problem into a re-ask prompt. |
-| 3 | Run your check yourself and record the outcome and the exact output on the research map. |
-| 4 | Select a failed result to get a fix prompt with its exact output. Download the branch as Markdown for a labmate. |
-
-The optional plan review and next-step suggestions call a model with your own key (OpenAI, Anthropic, or any OpenAI-compatible HTTPS endpoint). The plan review is labelled experimental until E10 reports.
+| Assistant | One input: write code, check your code, or explore an idea. The result comes first; every prompt and reply is under "How this was made". |
+| Project | A short project brief and, optionally, your project folder. The assistant reads a map of it and picks the files a task needs. |
+| API | Choose a provider and model, enter a key (kept in page memory only), test the connection. Instructions for Ollama. |
+| Guide | What each step does and the evidence for it, and the four steps to follow by hand. |
+| Evidence | E1–E10 results and the published methods the assistant builds on. |
+| Manual | The copy-paste workbench for any AI chat, no key needed. |
 
 ### Data and deployment
 
-The page runs on any static host, including GitHub Pages; serve the repository root. It sends a request only when you run an optional AI action, and it sends that request directly to the selected provider. The key stays in page memory, and changing the provider or the custom URL clears it. Projects, results and maps are saved in this browser's local storage. A custom campus gateway must support browser CORS, bearer authentication and the OpenAI chat completions format. An institution-funded shared key belongs behind an authenticated institutional service.
+The site is static and runs on any static host, including GitHub Pages. It has no server: model requests go directly from the browser to the provider you choose, literature searches go to OpenAlex or Crossref, and Python runs in a Web Worker in the page (Pyodide, loaded from jsDelivr). The key stays in page memory. The project brief and Manual-tab projects are saved in this browser's local storage; project files are kept in memory only. A local Ollama needs `OLLAMA_ORIGINS` set to the site's address (the API tab shows the command).
 
 ## Repository layout
 
 ```
-index.html, *.js, style.css     website (workbench.js = data model, checks.js = steps 2 and 4,
-                                ai.js + review-ui.js = optional AI features, script.js = page)
-tests/                          Node unit tests and a Playwright browser test for the website
+index.html, app.js, style.css   website shell: tabs, API, project, assistant, results
+engine/                         the assistant: prompts.js (every prompt), pipeline.js (write/check),
+                                ideas.js (literature), context.js (project map), llm.js (providers),
+                                runner.js + runner-worker.js + harness.py (Python in the browser)
+workbench.js, checks.js, ai.js, review-ui.js, script.js   Manual tab (copy-paste workbench)
+tests/                          Node tests (engine with real Pyodide) and Playwright browser tests
+tools/make-examples.cjs         builds engine/examples.js, the two built-in examples
 benchmarks/time-series-integration/   public worked example with an independent evaluator
 experiments/                    E1-E10: code, data, per-task results, rating sheet
   src/e10.py, src/sci_tasks.py  E10 harness and task definitions
   sci_tasks/                    E10 scientific tasks with hidden hand-computed cases
+docs/methods.md                 how the assistant works, step by step, with sources
 docs/guide.md                   one-page guide for researchers
 docs/results.md                 results of E1-E9 and the E10 design
 docs/proposal.md                course proposal and evaluation plan
@@ -54,7 +59,8 @@ docs/proposal.md                course proposal and evaluation plan
 
 Run from the repository root. The same checks run in CI on every push and pull request.
 
-    npm test                                              # website logic and checks.js
+    npm ci && npm test                                    # website and engine (real Python via Pyodide)
+    python tests/browser_smoke.py && python tests/browser_app.py   # Chromium, needs Playwright
     python benchmarks/time-series-integration/check.py    # worked example against its fixtures
     python -m unittest discover -s benchmarks/time-series-integration
     python -m unittest discover -s experiments/tests      # E10 tasks and harness, no model needed

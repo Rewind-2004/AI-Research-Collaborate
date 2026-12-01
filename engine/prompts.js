@@ -1,0 +1,143 @@
+/* Every prompt the assistant sends. Each builder takes only what that step is allowed to see:
+   - the code writer never sees the person's known-answer case or any test (E10: seeing one check
+     led models to tune the code to it);
+   - the test writer and the test checker never see the code, so tests are an independent opinion
+     (AlphaCodium, CodeT);
+   - the reviewer must back every finding with a test that the page then runs (verified review). */
+(() => {
+  'use strict';
+  const HELPERS = 'check_close(actual, expected, rel=1e-6, abs=0.0, label=""), check_equal(actual, expected, label=""), check_true(condition, label=""), check_raises(ExceptionType, function, *args, **kwargs)';
+
+  function brief(project) {
+    if (!project) return '';
+    const parts = [];
+    if (project.name) parts.push('Project: ' + project.name);
+    if (project.question) parts.push('Research question: ' + project.question);
+    if (project.conventions) parts.push('Conventions (units, data formats, names): ' + project.conventions);
+    return parts.length ? parts.join('\n') : '';
+  }
+
+  function contextBlock(context) {
+    if (!context || !context.length) return '';
+    return 'Relevant project files (read-only; import from them rather than rewriting them, and match their names and units):\n' +
+      context.map(f => `--- ${f.path}${f.note ? ' (' + f.note + ')' : ''} ---\n${f.text}`).join('\n');
+  }
+
+  function specText(spec) {
+    const lines = [`Write \`${spec.signature}\`.`];
+    if (spec.summary) lines.push(spec.summary);
+    if (spec.inputs && spec.inputs.length) lines.push('Inputs:\n' + spec.inputs.map(i => `- ${i.name}: ${i.meaning}${i.units ? ' [' + i.units + ']' : ''}${i.type ? ' (' + i.type + ')' : ''}`).join('\n'));
+    if (spec.returns) lines.push('Returns: ' + spec.returns);
+    if (spec.assumptions && spec.assumptions.length) lines.push('Assumptions:\n' + spec.assumptions.map(a => '- ' + a).join('\n'));
+    return lines.join('\n');
+  }
+
+  const selectFiles = ({ task, project, fileMap }) => ({
+    system: 'You choose which files of a research project a programmer must read before writing new code. Reply with JSON only.',
+    user: [brief(project), 'Task:\n' + task, 'Project file map (path, size, and what each file defines or contains):\n' + fileMap,
+      'Pick at most 6 files the new code must call, read, or stay consistent with (same function names, column names, units). Prefer files that define functions the task needs and data files it will read. Skip unrelated files.',
+      'Reply as {"files": [{"path": "exact path from the map", "why": "one short reason"}]}. Use {"files": []} if none are needed.'].filter(Boolean).join('\n\n'),
+    maxTokens: 1500,
+  });
+
+  const spec = ({ task, project, context }) => ({
+    system: 'You turn a scientist\'s request into a precise Python function interface. You do not write the implementation. Reply with JSON only.',
+    user: [brief(project), contextBlock(context), 'Request:\n' + task,
+      'Design one top-level function that does what the request asks. Keep any function name the request gives, and reuse names, column names and units from the project files. If the task is mostly a plot or a file, design a function that returns the figure or table so it can be checked.',
+      'Reply as {"function": "name", "signature": "def name(arg1, arg2, *, option=default) -> type", "summary": "one sentence", "inputs": [{"name": "", "meaning": "", "type": "", "units": ""}], "returns": "what and in which units", "assumptions": ["each choice you made that the request did not state"], "questions": ["anything the scientist should confirm before relying on the result"]}'].filter(Boolean).join('\n\n'),
+    maxTokens: 2000,
+  });
+
+  const code = ({ task, project, context, spec: s, variant }) => ({
+    system: 'You write correct, readable Python for scientists. Reply with only the code in one ```python block.',
+    user: [brief(project), contextBlock(context), 'Goal: ' + task, specText(s),
+      'Define the function at top level. Use only the standard library, numpy, scipy, pandas or matplotlib unless the project files use something else. Do not run anything when the file is imported: no example data, no demo calls, no plt.show(). Raise a clear ValueError for inputs that cannot be handled.',
+      variant ? 'Write it in a different way from the most common approach (for example a different algorithm or library routine), but with exactly the same signature and behaviour.' : '',
+      'Return only the code in one ```python block.'].filter(Boolean).join('\n\n'),
+    maxTokens: 6000,
+  });
+
+  const tests = ({ task, project, spec: s, knownCase, dataNotes }) => ({
+    system: 'You write tests for a Python function you cannot see. A scientist will trust the code only if it passes your tests, so every expected value must be justified without running any code.',
+    user: [brief(project), 'Request:\n' + task, specText(s),
+      knownCase ? 'The scientist\'s own check (use it exactly, with its numbers, in a test named test_known_...):\n' + knownCase : '',
+      dataNotes ? 'What the project\'s data files look like:\n' + dataNotes : '',
+      `Write 5 to 8 test functions in one \`\`\`python block. \`${s.function}\` and these helpers already exist, so do not import or define them: ${HELPERS}. You may import math and numpy.`,
+      'Name each test by its kind:\n' +
+      '- test_known_*: the scientist\'s own check, if one was given.\n' +
+      '- test_hand_*: small inputs whose answer you work out by hand; write the arithmetic in a comment.\n' +
+      '- test_scale_*: the same kind of check at very different magnitudes (for example 1e-3 and 1e3) when a quantity can vary widely.\n' +
+      '- test_property_*: a law that holds for any valid input: conservation, symmetry, monotonic behaviour, units consistency, a known limit.\n' +
+      '- test_edge_*: empty, single, zero, negative, unsorted or missing values, only where the request makes the right behaviour clear. Use check_raises only when the request implies an error.',
+      'Use check_close with a tolerance suited to the numerics. Keep each test fast and independent; seed any randomness. Do not guess behaviour the request leaves open: list it in comments starting with "# OPEN QUESTION:" instead.',
+      'Return only the tests in one ```python block.'].filter(Boolean).join('\n\n'),
+    maxTokens: 6000,
+  });
+
+  const judge = ({ task, spec: s, failures }) => ({
+    system: 'You check whether failing tests expect the right answer. You cannot see the code; judge each test only against the request. Reply with JSON only.',
+    user: ['Request:\n' + task, specText(s),
+      'These tests failed when run on someone\'s code:\n' + failures.map(f => `### ${f.name}\n${f.source}\nResult: ${f.message}`).join('\n\n'),
+      'For each test, recompute its expected value yourself from the request, step by step, then decide: is the test\'s expectation what the request asks for?',
+      'Reply as {"verdicts": [{"test": "name", "expectation": "right" | "wrong" | "unsure", "work": "your calculation", "reason": "one sentence"}]}. Use "unsure" when the request does not settle it.'].join('\n\n'),
+    maxTokens: 3000,
+  });
+
+  const fix = ({ task, spec: s, codeText, failures, loadError, rejected }) => ({
+    system: 'You fix Python code using the exact results of tests that were run on it. Reply with only the corrected code in one ```python block.',
+    user: ['Goal: ' + task, specText(s), 'Current code:\n```python\n' + codeText + '```',
+      loadError ? 'The code could not be imported:\n' + loadError
+        : 'These checks failed:\n' + failures.map(f => `### ${f.name}\n${f.source ? f.source + '\n' : ''}Result: ${f.message}`).join('\n\n'),
+      rejected && rejected.length ? 'Earlier fix attempts were rejected because ' + rejected.join('; ') + '. Try a different correction.' : '',
+      'Find the cause and fix it. Keep the function name and signature. Do not special-case these inputs: the code will be re-run on other checks you have not seen. Return the complete corrected code in one ```python block.'].filter(Boolean).join('\n\n'),
+    maxTokens: 6000,
+  });
+
+  const LENSES = {
+    general: 'wrong formulas or units, misuse of library functions, wrong axis or index, off-by-one errors, mishandled inputs that the request implies, numerical instability, silently wrong data handling (NaN, sorting, duplicates)',
+    science: 'formulas, physical or statistical correctness, units and unit conversions, and whether the method matches the request',
+    numerics: 'edge inputs, numerical stability and precision, array shapes and axes, and data handling (NaN, sorting, duplicates, dtypes)',
+  };
+
+  const review = ({ task, spec: s, codeText, context, passed, lens = 'general' }) => ({
+    system: 'You review scientific Python for bugs that would change a result. You must back every finding with a test that fails on this code if the bug is real; findings without a test are discarded. Reply with JSON only.',
+    user: [contextBlock(context), 'Goal: ' + task, specText(s),
+      'Code (line numbers added):\n' + codeText.split('\n').map((l, i) => String(i + 1).padStart(3) + '  ' + l).join('\n'),
+      passed && passed.length ? 'Checks this code already passes: ' + passed.join(', ') : '',
+      'Look for: ' + LENSES[lens] + '. Ignore style, naming, comments, type hints, performance and refactoring: they are out of scope.',
+      `For each finding write a test named test_finding_1, test_finding_2, ... that calls \`${s.function}\` on an input where the bug shows and checks the value the request demands, worked out by hand in a comment. The helpers ${HELPERS} exist. A finding counts only if its test fails.`,
+      'Reply as {"findings": [{"title": "short", "line": 12, "category": "formula" | "units" | "edge case" | "numerics" | "data handling" | "other", "severity": "important" | "minor", "why": "what goes wrong and when", "test": "def test_finding_1():\\n    ..."}]}. At most 4 findings. If nothing would change a result, reply {"findings": []}.'].filter(Boolean).join('\n\n'),
+    maxTokens: 5000,
+  });
+
+  const describeCode = ({ codeText, description }) => ({
+    system: 'You describe what a scientist wants a piece of code to do, as a function interface. Reply with JSON only.',
+    user: ['Code:\n```python\n' + codeText + '```', description ? 'What the scientist says it should do:\n' + description : '',
+      'Pick the main function to test (the one the description is about). Describe what it SHOULD do according to the scientist\'s words; where they are silent, describe the evident intent, not the code\'s quirks.',
+      'Reply as {"function": "name", "signature": "def ... exactly as in the code", "summary": "one sentence", "inputs": [{"name": "", "meaning": "", "type": "", "units": ""}], "returns": "", "assumptions": ["intent you inferred rather than read in the description"], "questions": []}'].filter(Boolean).join('\n\n'),
+    maxTokens: 2000,
+  });
+
+  const ideaQueries = ({ idea, background }) => ({
+    system: 'You help a researcher check a research idea against the literature. Reply with JSON only.',
+    user: ['Idea or question:\n' + idea, background ? 'Researcher\'s field and background:\n' + background : '',
+      'Write 3 short literature search queries (3 to 7 words each, the terms papers would use) that would find (1) work that already did this, (2) the closest methods, (3) the underlying theory or data. Also say whether the idea is, or depends on, a well-known open problem.',
+      'Reply as {"restated": "the idea in one precise sentence", "field": "main field", "queries": ["", "", ""], "open_problem": "name of the famous open problem it depends on, or null"}'].filter(Boolean).join('\n\n'),
+    maxTokens: 1500,
+  });
+
+  const ideaReport = ({ idea, background, restated, works, counts, openProblem }) => ({
+    system: 'You assess a research idea using only the papers provided, plus general knowledge you label as such. Never mention a paper that is not in the list. Reply with JSON only.',
+    user: ['Idea:\n' + idea, restated ? 'Restated: ' + restated : '', background ? 'Researcher\'s background:\n' + background : '',
+      openProblem ? 'A first pass suggested it depends on this open problem: ' + openProblem + '. Confirm or reject this.' : '',
+      'Search hit counts: ' + counts.map(c => `"${c.query}": ${c.count}`).join('; '),
+      'Papers found (cite them only by their id):\n' + works.map(w => `[${w.id}] ${w.title} (${w.year || 'n.d.'}; cited ${w.cited ?? '?'} times)${w.abstract ? ' ' + w.abstract : ''}`).join('\n'),
+      'Judge: has this been done; is there enough prior knowledge to start; is it feasible for this researcher now. If it depends on a problem that has resisted solution for decades, say so plainly in "warning" and suggest a tractable version.',
+      'Reply as {"novelty": "already done" | "partly explored" | "little prior work found", "prior_knowledge": "strong" | "some" | "thin", "feasibility": "good starting project" | "ambitious but workable" | "high risk" | "likely intractable for now", "summary": "2-3 sentences", "warning": "string or null", "closest": [{"id": "W1", "relation": "how it overlaps or differs"}], "gaps": ["what still looks open, based on these papers"], "reading": [{"id": "W2", "why": ""}], "first_steps": ["a small, concrete first project or check"], "ask_yourself": ["questions to settle before starting"], "coverage": "what this search may have missed"}'].filter(Boolean).join('\n\n'),
+    maxTokens: 5000,
+  });
+
+  const api = { HELPERS, LENSES, brief, specText, selectFiles, spec, code, tests, judge, fix, review, describeCode, ideaQueries, ideaReport };
+  if (typeof module !== 'undefined' && module.exports) module.exports = api;
+  else globalThis.CompassPrompts = api;
+})();

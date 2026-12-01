@@ -15,40 +15,49 @@ We compare the three workflows from the proposal on public coding benchmarks:
 
 | | Question | Setup |
 |---|---|---|
-| **E1** | Which workflow gives the most correct code, and at what cost? Is it reproducible? | A/B/C, 60 tasks (30 HumanEval+ / 30 DS-1000), 2 runs each |
-| **E2** | Does pasting a lot of unrelated repository code hurt? | A/B/C with ~4k tokens of unrelated functions before the task |
-| **E3** | Do longer, more detailed instructions help? | B and C with long instructions vs short ones |
-| **E4** | Does giving background knowledge (docs, formulas) help? | 90 DS-1000 tasks; no docs / relevant docs / irrelevant docs of equal length |
-| **E5** | Can C be fixed cheaply? (follow-up to E1) | re-run only C's synthesis on E1's drafts and reviews with a format-preserving prompt; plus a "keep the draft if all reviewers say *No issues*" rule (no new calls) |
-| **E6** | Does feedback from *running the code* beat self-review? Does an automatic format check help? | reuses E1's drafts. **D** = run the code on the task's *visible* examples (HumanEval docstring examples, DS-1000 setup code), send the error back, ≤2 fix rounds. **Format guard** = static lint (redefined inputs, missing `def`) + 1 re-ask, applied to A and C. Hidden tests only score. |
-| **E7** | Are terse instructions enough? | B and C with Chain-of-Draft style instructions (≤5 words per check) |
-| **E8** | How many runs are needed? | A and B, seeds 2–4 (5 runs with E1) |
-| **E9** | Is C's advice correct? useful? | every E1 review that raises an issue is rated by an LLM judge (Muse; sees the reference solution and the draft's test result) on *correct* (yes/partly/no) and *useful* (high/low/none); 40 judge items re-rated with another seed; blinded human sheet for 40 reviews |
-| **E10** | Does reviewing the *plan* before coding help on scientific tasks? | 3 scientific tasks with hidden hand-computed cases ([`sci_tasks/`](sci_tasks/)). **A** plain, **P** the website's six-lens plan review then code, **T** researcher's check stated in the prompt, **TP** check plus plan review, **D** T's answer + format check + run the check, exact error back (≤2 rounds). Results pending; see [docs/results.md](../docs/results.md#e10-plan-review-on-scientific-tasks). |
+| **E1** | Which workflow gives the most correct code, and at what cost? | A/B/C on 60 tasks (30 HumanEval+, 30 DS-1000), 2 runs each |
+| **E2** | Does pasting a lot of unrelated code hurt? | A/B/C with ~4k tokens of unrelated functions before the task |
+| **E3** | Do longer, more detailed instructions help? | B and C with long vs short instructions |
+| **E4** | Does background knowledge (docs, formulas) help? | 90 DS-1000 tasks with no docs, relevant docs, or irrelevant docs |
+| **E5** | Can C be fixed cheaply? | Re-run only C's last step with a prompt that keeps the format, and keep the draft when every reviewer says "No issues" |
 
-Correctness is measured by **running the benchmark's unit tests** on the generated code (pass@1).
+Correctness is always measured by **running the benchmark's unit tests** on the generated code (pass@1).
 
-## Results (qwen2.5-coder 7B local / Meta Muse Spark 1.2)
+### Other experiments
 
-| | 7B | Muse |
+- **E6, running the code.** Instead of asking the model to review itself, we ran each draft on the examples given in the task and sent the error back (up to two fixes). We also tried a quick format check with one re-ask. Hidden tests were used only for scoring.
+- **E7, terse instructions.** Like E3, but each check is cut down to about five words.
+- **E8, how many runs.** A and B repeated with three more seeds (five runs in total) to see how much results move between runs.
+- **E9, is the review advice any good.** An LLM judge that could see the reference solution rated every E1 review that raised an issue: was it correct, and was it useful? 40 of them were rated again, and there is a blinded sheet for human raters.
+- **E10, plan review on scientific tasks.** Tests the website's plan review on three scientific tasks with hand-computed hidden answers ([`sci_tasks/`](sci_tasks/)). Results are pending; see [docs/results.md](../docs/results.md#e10-plan-review-on-scientific-tasks).
+
+## Results
+
+Small model: qwen2.5-coder 7B, run locally. Large model: Meta Muse Spark 1.2.
+
+| Experiment | Small model | Large model |
 |---|---|---|
-| E1 workflows | A 54% · B 49% · C 43% (p=0.001); C breaks DS-1000 format | A 85% · B 82.5% · C 82.5% (n.s.) |
-| E1 self-review | fixed 1, broke 14; 96% "No issues" | fixed 0, broke 3; 71% "No issues" |
-| E1 cost of C | 8x tokens, 3x time | 6.4x tokens, 6x time ($3.25 vs $0.56 / 100 tasks) |
-| E2 unrelated 4k context | no accuracy change, 12–18x input tokens | no change, 2x price |
-| E4 relevant docs | no effect (46% = 46%) | 84% → 88% (n.s.) |
-| E5 fixes for C | 43% → 52% (p≤0.007), not above A | no effect |
-| **E6 D (execution feedback)** | **57.5%, best**; fixed 4, broke 0 (D vs C p<0.001) | 86% vs A 85% |
-| **E6 format guard** | C 43% → 50% (p=0.008) | never triggered |
-| E3/E7 prompt length | terse ≥ short ≥ long (n.s.), long 2.8x time | terse ≥ short ≥ long (n.s.) |
-| E8 5 runs | single-run A−B gap 3–22 pts; 5 runs: B worse (59% vs 48%, p<0.001) | 40% of single-run A-vs-B comparisons get the ranking wrong or tie |
-| **E9 advice rating** | 7 of 480 reviews raise an issue; 98% "No issues" on failing drafts; 0% of claims true and needed | 337 claims: 28% wrong, 39% partly true, 31% true but not needed, **2%** point at a real error; named the bug on 4/18 failing drafts, synthesis fixed 0 |
+| E1: workflows | A 54%, B 49%, C 43% (p = 0.001) | A 85%, B 82.5%, C 82.5% (n.s.) |
+| E1: self-review | fixed 1, broke 14 | fixed 0, broke 3 |
+| E1: cost of C vs A | 8× tokens, 3× time | 6.4× tokens, 6× time |
+| E2: unrelated context | no change, 12–18× input tokens | no change, 2× price |
+| E3/E7: prompt length | terse ≥ short ≥ long (n.s.) | terse ≥ short ≥ long (n.s.) |
+| E4: relevant docs | no effect (46% vs 46%) | 84% → 88% (n.s.) |
+| E5: fixing C | 43% → 52%, still below A | no effect |
+| E6: running the code (D) | 57.5%, the best result | 86% vs 85% for A |
+| E6: format check | C 43% → 50% | never triggered |
+| E8: five runs | B clearly worse: 48% vs 59% for A (p < 0.001) | 40% of single runs rank A and B wrong or tie |
+| E9: review advice | 7 of 480 reviews raised an issue; none were true and needed | 2% of 337 claims pointed at a real error |
 
-Meta API spend for all Muse runs: ≈$23 (E9 judge $1.55) (ledger: `results/muse_spend.csv`; client-side guard `MUSE_BUDGET_USD`, default $40).
+n.s. = not significant. A few details that didn't fit in the table:
+
+- On the small model, most of C's losses come from breaking the DS-1000 format, not from wrong logic.
+- In E6, D fixed 4 wrong answers and broke none on the small model.
+- In E8, the gap between A and B on a single run ranged from 3 to 22 points.
+- In E9, the large model's 337 claims broke down as 28% wrong, 39% partly true, 31% true but not needed, and 2% real errors.
+- The Muse runs cost about $23 in total (ledger in `results/muse_spend.csv`). C costs $3.25 per 100 tasks versus $0.56 for A.
 
 ## Recommendations: a one-page guide for researchers
-
-These four steps held up in 9 controlled experiments with a small (qwen2.5-coder 7B, local) and a large (Meta Muse Spark 1.2) model on HumanEval+ and DS-1000 (NumPy / SciPy / Pandas). Correctness was always measured by running unit tests.
 
 **Plain prompt → format check → run your test → fix with the error.** Re-run the check and the test after every fix. Make extra calls only when something fails.
 
@@ -114,11 +123,15 @@ Test: <paste the test>. Fix the function; keep its name and inputs.
 * Tasks whose *reference* solution fails in our environment are dropped (`data/valid_ids.json`, 393/414 kept).
 
 ## Models
-* Small, local (default): `qwen2.5-coder:7b` via [Ollama](https://ollama.com) (4.7 GB), temperature 0.7.
-* Large: Meta `muse-spark-1.2` through Meta's OpenAI-compatible API (reasoning model, `reasoning_effort=low`).
-  Put `MUSE_BASE_URL`, `MUSE_API_KEY`, `MUSE_MODEL`, `MUSE_INPUT_PRICE_PER_M`, `MUSE_OUTPUT_PRICE_PER_M` in `.env` (git-ignored; never commit it).
-* Claude (optional): any Claude model through the Anthropic API.
-* Any OpenAI-compatible endpoint (optional), e.g. Gemini: put `COMPAT_BASE_URL` (e.g. `https://generativelanguage.googleapis.com/v1beta/openai/`) and `COMPAT_API_KEY` in `.env`, then use `--model compat:<model-id>`. `e10.py` asks for any missing key with hidden input instead, so the key never has to be saved in a file or typed into shell history. If the server rejects `seed` or `reasoning_effort`, the client retries without them; `COMPAT_REASONING_EFFORT=""` omits reasoning effort.
+
+| Model | Runs through | Setup |
+|---|---|---|
+| `qwen2.5-coder:7b` (default) | [Ollama](https://ollama.com), locally | `ollama pull qwen2.5-coder:7b` (4.7 GB) |
+| Meta `muse-spark-1.2` | Meta's API, `reasoning_effort=low` | `MUSE_*` settings in `.env` |
+| Claude (optional) | Anthropic API | `ANTHROPIC_API_KEY` |
+| Any OpenAI-compatible model (optional), e.g. Gemini | `--model compat:<model-id>` | `COMPAT_BASE_URL` and `COMPAT_API_KEY` in `.env` |
+
+`.env` is git-ignored; never commit it. If a key is missing, `e10.py` asks for it without echoing it.
 
 ## How to run
 
@@ -165,29 +178,3 @@ cd src && ../.venv/bin/python rate_advice.py --judge && ../.venv/bin/python rate
 ../.venv/bin/python rate_advice.py --analyse         # figures/e9_advice.*, results/summary_E9.json
 ```
 Human check: each rater opens `rating/advice_rating.html`, rates the 40 reviews, clicks *Download CSV* and saves it in `rating/`, then re-runs `--analyse`.
-
-## Layout
-```
-src/benchmarks.py        load tasks + build test programs
-src/execute.py           run generated code against tests (subprocess, timeout)
-src/llm.py               Ollama / Claude client, logs tokens + time
-src/workflows.py         the three workflows (prompts live here)
-src/run_experiments.py   E1–E4 (resumable)
-src/build_background.py  documentation snippets for E4
-src/fix_synthesis.py     E5: re-run C's synthesis with a format-preserving prompt
-src/rate_advice.py       E9: LLM-judge + human rating of C's reviews
-src/format_check.py      static format check from the recommendations (step 2), no model call
-                         (the website's checks.js is a browser port)
-src/e10.py               E10: plan review vs the guide on scientific tasks (run, --analyse, --validate)
-src/sci_tasks.py         E10 task briefs, researcher checks and trap keywords
-src/build_fit_cases.py   writes sci_tasks/fit_decay/hidden.json from planted parameters
-src/test_grounded.py     E6: workflow D (execution feedback) and the format guard
-src/make_figures.py      two-model figures (m_*, r1-r5_*) + results/summary_models.json
-src/analysis.py          plotting / stats helpers for notebooks
-notebooks/               one notebook per experiment
-data/                    benchmark files (HumanEval+, DS-1000) + valid task ids
-results/                 per-task results (*.jsonl), summaries, Muse spend ledger
-rating/                  blinded human rating sheet for E9 (open advice_rating.html, save CSVs here)
-sci_tasks/               E10 tasks: hidden cases, reference and two plausible wrong implementations each
-tests/                   E10 checks that need no model (run in CI)
-```

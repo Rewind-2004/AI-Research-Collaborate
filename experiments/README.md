@@ -145,6 +145,8 @@ Figures are written to `figures/` (generated, not tracked). Raw per-task results
 
 E10 (plan review vs the guide on scientific tasks; no extra data needed):
 
+If `pip install -r requirements.txt` tries to compile pandas (for example Python 3.14 on Windows), install `requirements-e10.txt` instead; E10 needs only numpy, scipy, pandas and requests.
+
 ```bash
 cd src
 ../.venv/bin/python e10.py --validate                         # tasks are sound, no model

@@ -94,6 +94,8 @@ class Consistency(unittest.TestCase):
     def test_review_parsing_accepts_fenced_json_and_rejects_prose(self):
         self.assertIsNotNone(e10.parse_review('```json\n{"lenses": []}\n```'))
         self.assertIsNone(e10.parse_review("Looks fine to me."))
+        reply = 'I will check {edge cases} first.\n```json\n{"lenses": [{"id": "data"}], "actions": []}\n``` Done.'
+        self.assertEqual(e10.parse_review(reply)["lenses"], [{"id": "data"}])
 
     def test_format_check(self):
         self.assertEqual(format_check("def f(x):\n    return x", func="f"), "")

@@ -1,0 +1,6 @@
+# Minimal dependencies for E10 (and format_check.py). Newer Python versions, such as 3.14 on
+# Windows, have no prebuilt wheels for the older pins in requirements.txt; use this file there.
+numpy>=2.5
+scipy>=1.18
+pandas>=2.2
+requests>=2.32

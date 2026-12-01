@@ -26,6 +26,7 @@ check. Hidden cases (sci_tasks/<id>/hidden.json) only score; they are never show
 """
 import argparse
 import json
+import os
 import re
 import subprocess
 import sys
@@ -136,7 +137,9 @@ def ask(model, task, kind, prompt, seed):
         return mock_reply(model, task, kind, prompt)
     from llm import chat              # imported lazily so --validate and dry runs need no API client
     # Generous output budget: thinking models spend tokens on hidden or inline reasoning first.
-    return chat(model, prompt, seed=seed, temperature=TEMPERATURE, max_tokens=MAX_TOKENS)
+    reply = chat(model, prompt, seed=seed, temperature=TEMPERATURE, max_tokens=MAX_TOKENS)
+    print(f"    {task['id']} seed={seed} {kind}: {reply['seconds']:.0f} s, {reply['out_tokens']} tokens", flush=True)
+    return reply
 
 
 def mock_reply(model, task, kind, prompt):
@@ -249,6 +252,8 @@ def unit(model, task, seed):
         cases = grade(task, code)
         rows.append(dict(
             exp="E10", model=model, task_id=task["id"], seed=seed, workflow=workflow,
+            settings=dict(temperature=TEMPERATURE, max_tokens=MAX_TOKENS,
+                          ollama_think=os.environ.get("OLLAMA_THINK", "")),
             passed=all(c["ok"] for c in cases), cases_passed=sum(c["ok"] for c in cases), n_cases=len(cases),
             failed=[c["name"] for c in cases if not c["ok"]],
             failure_details=[f"{c['name']}: {c['detail']}" for c in cases if not c["ok"]][:4],

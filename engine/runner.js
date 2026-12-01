@@ -5,7 +5,7 @@
   class TimeoutError extends Error {}
 
   class PyRunner {
-    constructor({ workerUrl = 'engine/runner-worker.js', index, onProgress } = {}) {
+    constructor({ workerUrl = 'engine/runner-worker.js?v=430a67d1b9', index, onProgress } = {}) {
       this.workerUrl = workerUrl;
       this.index = index || globalThis.COMPASS_PYODIDE_INDEX;
       this.onProgress = onProgress || (() => {});

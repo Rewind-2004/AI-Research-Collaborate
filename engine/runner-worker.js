@@ -8,7 +8,7 @@ let ready;
 async function init() {
   const { loadPyodide } = await import(INDEX + 'pyodide.mjs');
   py = await loadPyodide({ indexURL: INDEX });
-  const harness = await fetch(new URL('harness.py', import.meta.url)).then(r => {
+  const harness = await fetch(new URL('harness.py' + new URL(import.meta.url).search, import.meta.url)).then(r => {
     if (!r.ok) throw new Error('Could not load the test harness (HTTP ' + r.status + ').');
     return r.text();
   });

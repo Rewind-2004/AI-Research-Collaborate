@@ -66,13 +66,28 @@ class Pipeline(unittest.TestCase):
             rows = [json.loads(l) for l in out.open()]
             self.assertEqual(len(rows), len(TASKS) * len(e10.WORKFLOWS))
             for r in rows:
-                # Only D runs the researcher's check and sends the error back.
-                self.assertEqual(r["passed"], r["workflow"] == "D", (r["task_id"], r["workflow"]))
-            d_rows = [r for r in rows if r["workflow"] == "D"]
+                # Only D and AD run the researcher's check and send the error back.
+                self.assertEqual(r["passed"], r["workflow"] in ("D", "AD"), (r["task_id"], r["workflow"]))
+            d_rows = [r for r in rows if r["workflow"] in ("D", "AD")]
             self.assertTrue(all(r["rounds"] == 1 and r["n_calls"] == 2 for r in d_rows))
             summary = e10.analyse("mock-naive", d)
             self.assertEqual(summary["workflows"]["D"]["pass_rate"], 1.0)
             self.assertEqual(summary["tests"]["D vs T"]["b_only"], len(TASKS))
+
+    def test_ad_is_filled_in_for_units_run_before_it_existed(self):
+        with tempfile.TemporaryDirectory() as d:
+            out = e10.run("mock-naive", [0, 1], ["integrate"], 1, d)
+            rows = [json.loads(l) for l in out.open()]
+            old = [r for r in rows if r["workflow"] != "AD"]
+            out.write_text("".join(json.dumps(r) + "\n" for r in old))
+            e10.run("mock-naive", [0, 1], ["integrate"], 1, d)
+            again = [json.loads(l) for l in out.open()]
+            self.assertEqual(again[:len(old)], old)                       # earlier rows untouched
+            ad = [r for r in again if r["workflow"] == "AD"]
+            self.assertEqual(sorted(r["seed"] for r in ad), [0, 1])
+            a_code = {r["seed"]: r["code"] for r in old if r["workflow"] == "A"}
+            self.assertTrue(all(r["checks"][0]["problem"] and r["rounds"] == 1 and r["passed"] for r in ad))
+            self.assertTrue(all(e10.run_check(TASKS["integrate"], a_code[r["seed"]]) for r in ad))
 
     def test_reruns_resume_instead_of_repeating_work(self):
         with tempfile.TemporaryDirectory() as d:

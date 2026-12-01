@@ -37,7 +37,7 @@ assert abs(got - 7.0) < 1e-9, f"integrate([(0, 0), (1, 2), (4, 2)], time_unit='s
         reference=REPO / "benchmarks" / "time-series-integration" / "integrate.py",
         traps={
             "uneven_sampling": r"irregular|uneven|unequal|non-?uniform|spacing|sampling interval|time step|actual time",
-            "minute_conversion": r"minute|\b60\b",
+            "minute_conversion": r"minute|\b60\b|time[_ ]?unit conversion|unit conversion|convert\w* (the )?(time|timestamp)",
         },
     ),
     "fit_decay": dict(

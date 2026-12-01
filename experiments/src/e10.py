@@ -376,11 +376,12 @@ def analyse(model, results_dir):
               f"{b} only {s['b_only']}, {a} only {s['a_only']}, p={s['p']:.3g}")
     reviews = [r for r in rows if r["workflow"] in ("P", "TP")]
     if reviews:
-        print("\nPlan reviews that name each scientific trap (keyword proxy):")
+        print("\nPlan reviews that name each scientific trap (keyword proxy, recounted from review text):")
         for t in sorted({r["task_id"] for r in reviews}):
             rs = [r for r in reviews if r["task_id"] == t]
             for trap in TASKS[t]["traps"]:
-                k = sum(r["trap_mentions"].get(trap, False) for r in rs)
+                # Recount from the saved review text, so a corrected keyword list applies to old runs too.
+                k = sum(trap_mentions(TASKS[t], r.get("review", "")).get(trap, False) for r in rs)
                 summary["trap_mentions"][f"{t}/{trap}"] = k / len(rs)
                 print(f"  {t}/{trap}: {k}/{len(rs)}")
         parsed = sum(r["review_parsed"] for r in reviews)

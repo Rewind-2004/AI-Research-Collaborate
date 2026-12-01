@@ -18,7 +18,7 @@ const writeModel = scriptedModel({
     inputs: [{ name: 't', meaning: 'reading times', type: 'sequence of float', units: 's' }, { name: 'v', meaning: 'voltages at those times', type: 'sequence of float', units: 'V' }],
     returns: 'area in V·s (float)',
     assumptions: ['Readings are given in time order.', 'Fewer than two readings give an area of 0.'],
-    questions: ['Should readings that arrive out of time order be sorted first, or rejected?'],
+    questions: [{ question: 'Should readings that arrive out of time order be sorted first, or rejected?', why: 'Out-of-order times give negative widths and a wrong area.', default: 'Rejected with an error', options: ['Sorted first'] }],
   })],
   code: [fence('def integrate(t, v):\n    """Trapezoid area under v(t)."""\n    total = 0.0\n    for i in range(1, len(t)):\n        total += (v[i] + v[i - 1]) / 2\n    return total')],
   tests: [fence([
@@ -86,6 +86,19 @@ const checkModel = scriptedModel({
   ] })],
 });
 
+const improveInput = {
+  code: 'def running_mean(x, window):\n    """Mean of each run of `window` consecutive values."""\n    if window <= 0:\n        raise ValueError("window must be positive")\n    return [sum(x[i:i + window]) / window for i in range(len(x) - window + 1)]\n',
+  goal: 'Make it fast for long recordings (hundreds of thousands of samples). The results must not change.',
+  depth: 'standard', tolerance: '1e-9',
+};
+const improveModel = scriptedModel({
+  describe: [JSON.stringify({ function: 'running_mean', signature: 'def running_mean(x, window)', summary: 'Mean of each run of `window` consecutive values (a moving average).',
+    inputs: [{ name: 'x', meaning: 'the values, in order', type: 'list of float' }, { name: 'window', meaning: 'how many consecutive values to average', type: 'int' }], returns: 'list of means, one per full window', assumptions: [], questions: [] })],
+  cases: [fence('import random\n\ndef cases():\n    random.seed(1)\n    return [\n        dict(args=([1.0, 2.0, 3.0, 4.0], 2), label="simple increasing"),\n        dict(args=([1.0, 2.0, float("nan"), 4.0, 5.0], 2), label="contains NaN"),\n        dict(args=([], 3), label="empty list"),\n        dict(args=([5.0], 1), label="single value, window 1"),\n        dict(args=([7.0, 8.0], 5), label="shorter than the window"),\n        dict(args=([1.0, 2.0], 0), label="window of zero"),\n        dict(args=([-1.5, 2.5, -3.5, 4.5], 3), label="negative values"),\n        dict(args=([1e-300, 1e-300, 1e-300], 2), label="tiny magnitudes"),\n        dict(args=([1e12, 1e12 + 1, 1e12 + 2], 2), label="large magnitudes"),\n        dict(args=([float("inf"), 1.0, 2.0], 2), label="contains infinity"),\n        dict(args=([random.uniform(-10, 10) for _ in range(50)], 7), label="random values"),\n        dict(args=([2.0] * 6, 3), label="repeated values"),\n        dict(args=([-0.0, 0.0, -0.0], 2), label="signed zeros"),\n    ]\n\ndef big_case():\n    random.seed(2)\n    return ([random.uniform(0, 1) for _ in range(20000)], 200)')],
+  improve: [fence('def running_mean(x, window):\n    """Mean of each run of `window` consecutive values, in O(n) time."""\n    if window <= 0:\n        raise ValueError("window must be positive")\n    total = sum(x[:window])\n    out = [total / window]\n    for i in range(window, len(x)):\n        # slide the window: add the new value, drop the oldest\n        total += x[i] - x[i - window]\n        out.append(total / window)\n    return out')],
+  improvefix: [fence('import math\n\ndef running_mean(x, window):\n    """Mean of each run of `window` consecutive values, in O(n) time."""\n    if window <= 0:\n        raise ValueError("window must be positive")\n    n = len(x)\n    if n < window:\n        return []\n    if not all(math.isfinite(v) for v in x):\n        # NaN or infinity would poison a running total, so sum each window directly.\n        return [sum(x[i:i + window]) / window for i in range(n - window + 1)]\n    total = sum(x[:window])\n    out = [total / window]\n    for i in range(window, n):\n        # slide the window: add the new value, drop the oldest\n        total += x[i] - x[i - window]\n        out.append(total / window)\n    return out')],
+});
+
 function slim(result) {
   // Keep what the page shows; drop timestamps so the file is stable between builds.
   const copy = JSON.parse(JSON.stringify(result));
@@ -96,10 +109,12 @@ function slim(result) {
 (async () => {
   const write = await Pipeline.writeCode(writeInput, { config: { model: 'scripted' }, llm: writeModel, runner: nodeRunner() });
   const check = await Pipeline.checkCode(checkInput, { config: { model: 'scripted' }, llm: checkModel, runner: nodeRunner() });
+  const improve = await Pipeline.improveCode(improveInput, { config: { model: 'scripted' }, llm: improveModel, runner: nodeRunner() });
   for (const [name, r] of [['write', write], ['check', check]]) {
-    console.log(name, r.status, r.results.map(x => x.name + ':' + x.status).join(' '), 'removed', r.removed.map(x => x.name), 'findings', r.findings.map(f => f.title + ':' + f.verified + (f.fixed ? ':fixed' : '')));
+    console.log(name, r.status, r.results.map(x => x.name + ':' + x.status + (x.heldOut ? '(held)' : '')).join(' '), 'removed', r.removed.map(x => x.name), 'findings', r.findings.map(f => f.title + ':' + f.verified + (f.fixed ? ':fixed' : '')), 'strength', r.strength && `${r.strength.caught}/${r.strength.total}`);
   }
-  const text = '/* Generated by tools/make-examples.cjs. Scripted model replies; real test runs. */\nglobalThis.CompassExamples = ' + JSON.stringify({ write: slim(write), check: slim(check) }) + ';\n';
+  console.log('improve', improve.status, 'first diffs', improve.initial.filter(c => c.status !== 'match').length, 'now', improve.comparison.filter(c => c.status !== 'match').map(c => c.label), 'speed', improve.speed && improve.speed.speedup.toFixed(1), 'strength', improve.strength && `${improve.strength.caught}/${improve.strength.total}`, improve.strength && JSON.stringify(improve.strength.survived));
+  const text = '/* Generated by tools/make-examples.cjs. Scripted model replies; real test runs. */\nglobalThis.CompassExamples = ' + JSON.stringify({ write: slim(write), check: slim(check), improve: slim(improve) }) + ';\n';
   fs.writeFileSync(path.join(__dirname, '..', 'engine', 'examples.js'), text);
   console.log('wrote engine/examples.js', text.length, 'bytes');
 })();

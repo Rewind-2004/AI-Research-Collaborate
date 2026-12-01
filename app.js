@@ -226,6 +226,7 @@
   const MODES = {
     write: { label: 'What should the code do?', button: 'Write and test', placeholder: 'Name the inputs (with units) and what you want back. Example: fit counts = A·exp(−t/τ) to a table with columns t (seconds) and counts; return A and τ.' },
     check: { label: 'What should it do?', button: 'Check the code', placeholder: 'Describe what the code is for, in your words. Example: area under voltage over time; readings come at irregular times.' },
+    improve: { label: 'What should change?', button: 'Rewrite and compare', placeholder: 'Example: make it fast enough for recordings with a million samples. The results must stay exactly the same.' },
     idea: { label: 'Your research idea or question', button: 'Explore the idea', placeholder: 'Example: use dead-time-corrected counts to estimate half-lives below one second with a small detector.' },
   };
   const mode = () => document.querySelector('input[name="mode"]:checked').value;
@@ -250,8 +251,8 @@
     const status = $('run-status');
     const task = $('q-task').value.trim();
     const code = $('q-code').value;
-    if (m === 'check' && !code.trim()) { status.textContent = 'Paste the code you want checked.'; $('q-code').focus(); return; }
-    if (m !== 'check' && !task) { status.textContent = m === 'idea' ? 'Describe your idea first.' : 'Describe what the code should do.'; $('q-task').focus(); return; }
+    if ((m === 'check' || m === 'improve') && !code.trim()) { status.textContent = m === 'check' ? 'Paste the code you want checked.' : 'Paste the code you want improved.'; $('q-code').focus(); return; }
+    if (m !== 'check' && m !== 'improve' && !task) { status.textContent = m === 'idea' ? 'Describe your idea first.' : 'Describe what the code should do.'; $('q-task').focus(); return; }
     const c = config();
     const problem = configProblem(c);
     if (problem) { status.replaceChildren(problem + ' ', el('a', { href: '#api', text: 'Open the API tab' })); return; }
@@ -267,12 +268,13 @@
     progress.hidden = false;
     progress.replaceChildren(el('p', { class: 'progress-title', text: 'Working…' }), el('ol', { class: 'steps-live', id: 'steps-live' }));
     const onEvent = (_, events) => renderSteps($('steps-live'), events);
-    const input = { project: { name: project.name, question: project.question, conventions: project.conventions }, files: project.files, depth: $('q-depth').value, knownCase: $('q-known').value.trim() };
-    const deps = { config: c, runner: getRunner(), signal: controller.signal, onEvent };
+    const input = { project: { name: project.name, question: project.question, conventions: project.conventions }, files: project.files, depth: $('q-depth').value, knownCase: $('q-known').value.trim(), askFirst: $('q-ask').checked };
+    const deps = { config: c, runner: getRunner(), signal: controller.signal, onEvent, askUser };
     try {
       let result;
       if (m === 'write') result = await Pipeline.writeCode({ ...input, task }, deps);
       else if (m === 'check') result = await Pipeline.checkCode({ ...input, code, description: task }, deps);
+      else if (m === 'improve') result = await Pipeline.improveCode({ ...input, code, goal: task, tolerance: $('q-tol').value }, deps);
       else result = await Ideas.explore({ idea: task, background: $('q-background').value.trim(), openAlexKey: $('oa-key').value.trim() }, { ...deps, fetchImpl: (url, init) => fetch(url, init) });
       connected = fingerprint(c);
       updateConnection();
@@ -295,26 +297,26 @@
   const EXAMPLE_INPUT = {
     write: { task: 'Integrate voltage readings over time with the trapezoid rule, using the real timestamps. Inputs: t, times in seconds, and v, voltages in volts. Return the area in V·s.', known: 'Readings (0 s, 0 V), (1 s, 2 V) and (4 s, 2 V) give 1 + 6 = 7 V·s.' },
     check: { code: 'import math\n\ndef remaining_fraction(t, half_life):\n    """Fraction of a radioactive sample left after time t."""\n    k = math.log10(2) / half_life\n    return math.exp(-k * t)\n', task: 'Fraction of a radioactive sample remaining after time t, given its half-life in the same units.', known: 'After one half-life 0.5 remains; after two half-lives 0.25 remains.' },
+    improve: { code: 'def running_mean(x, window):\n    """Mean of each run of `window` consecutive values."""\n    if window <= 0:\n        raise ValueError("window must be positive")\n    return [sum(x[i:i + window]) / window for i in range(len(x) - window + 1)]\n', task: 'Make it fast for long recordings (hundreds of thousands of samples). The results must not change.' },
     idea: { task: 'Use dead-time-corrected detector counts to estimate half-lives shorter than one second with a small undergraduate-lab detector.', background: 'Undergraduate physics lab instructor; comfortable with Python and numpy.' },
   };
-  for (const button of document.querySelectorAll('[data-example]')) {
-    button.addEventListener('click', () => {
-      const kind = button.dataset.example;
-      document.querySelector(`input[name="mode"][value="${kind}"]`).checked = true;
-      applyMode();
-      const x = EXAMPLE_INPUT[kind];
-      $('q-task').value = x.task || '';
-      $('q-known').value = x.known || '';
-      $('q-code').value = x.code || '';
-      $('q-background').value = x.background || '';
-      const canned = globalThis.CompassExamples && globalThis.CompassExamples[kind];
-      if (canned && configProblem()) showResult(canned, true);
-      else $('run-status').textContent = configProblem() ? 'Example filled in. Connect a model in the API tab to run it.' : 'Example filled in. Press “' + MODES[kind].button + '” to run it.';
-    });
+  const EXAMPLE_NAMES = { write: 'Integrate sensor readings', check: 'Check a decay formula', improve: 'Speed up a slow function', idea: 'Is this idea feasible?' };
+  function runExample(kind) {
+    document.querySelector(`input[name="mode"][value="${kind}"]`).checked = true;
+    applyMode();
+    const x = EXAMPLE_INPUT[kind];
+    $('q-task').value = x.task || '';
+    $('q-known').value = x.known || '';
+    $('q-code').value = x.code || '';
+    $('q-background').value = x.background || '';
+    const canned = globalThis.CompassExamples && globalThis.CompassExamples[kind];
+    if (canned && configProblem()) showResult(canned, true);
+    else $('run-status').textContent = configProblem() ? 'Example filled in. Connect a model in the API tab to run it.' : 'Example filled in. Press “' + MODES[kind].button + '” to run it.';
   }
+  for (const button of document.querySelectorAll('[data-example]')) button.addEventListener('click', () => runExample(button.dataset.example));
 
   /* ---------------- rendering ---------------- */
-  const ICON = { done: '✓', pass: '✓', running: '', failed: '✗', fail: '✗', error: '✗', timeout: '✗', warn: '!', flaky: '!', skipped: '–', broken: '–' };
+  const ICON = { waiting: '?', done: '✓', pass: '✓', running: '', failed: '✗', fail: '✗', error: '✗', timeout: '✗', warn: '!', flaky: '!', skipped: '–', broken: '–' };
   function renderSteps(list, events) {
     const latest = new Map();
     for (const e of events) latest.set(e.id, e);
@@ -394,14 +396,69 @@
     return `# Tests written by Research Compass for ${result.spec ? result.spec.function : 'your function'}.\n# Save the code as solution.py next to this file, then run:  python -m pytest ${'test_solution.py'}\nfrom solution import *  # noqa: F401,F403\n\n${helpers}\n\n${result.tests || ''}`;
   }
 
+  /* Clarify first: show the planner's questions with the suggested answers already selected. */
+  function askUser(questions, signal) {
+    return new Promise((resolve, reject) => {
+      const card = el('form', { class: 'clarify', novalidate: true });
+      card.append(el('h3', { text: 'Before any code is written, please confirm' }),
+        el('p', { class: 'note', text: 'The suggested answer is already selected. Change it only if it is wrong for your research.' }));
+      const groups = questions.map((q, i) => {
+        const box = el('fieldset', { class: 'q' }, el('legend', { text: q.question }), q.why ? el('p', { class: 'why', text: q.why }) : null);
+        const options = q.options.length ? q.options : (q.default ? [q.default] : []);
+        options.forEach((option, j) => box.append(el('label', { class: 'opt' }, el('input', { type: 'radio', name: 'clarify-' + i, value: option, checked: j === 0 }), option + (option === q.default ? ' (suggested)' : ''))));
+        const other = el('input', { type: 'text', class: 'other', autocomplete: 'off', placeholder: options.length ? 'Or write your own answer' : 'Your answer (optional)', 'aria-label': 'Your own answer: ' + q.question });
+        box.append(other);
+        card.append(box);
+        return { box, other };
+      });
+      const finish = answers => { signal.removeEventListener('abort', onAbort); card.remove(); resolve(answers); };
+      const onAbort = () => { card.remove(); reject(new DOMException('Stopped', 'AbortError')); };
+      signal.addEventListener('abort', onAbort, { once: true });
+      const go = el('button', { type: 'submit', class: 'go', text: 'Continue' });
+      const defaults = el('button', { type: 'button', text: 'Use the suggestions' });
+      defaults.addEventListener('click', () => finish(questions.map(() => null)));
+      card.addEventListener('submit', event => {
+        event.preventDefault();
+        finish(groups.map(g => g.other.value.trim() || (g.box.querySelector('input[type="radio"]:checked') || {}).value || null));
+      });
+      card.append(el('div', { class: 'row' }, go, defaults));
+      $('progress').append(card);
+      card.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+      const first = card.querySelector('input');
+      if (first) first.focus({ preventScroll: true });
+    });
+  }
+
+  const withCode = text => String(text).split('`').map((part, i) => i % 2 ? el('code', { text: part }) : part);
+  const weak = s => Boolean(s && s.total >= 4 && s.caught / s.total < 0.5);
+  function strengthSection(s, subject) {
+    if (!s || !s.total) return null;
+    const meter = el('div', { class: 'meter', role: 'img', 'aria-label': `${s.caught} of ${s.total} planted mistakes caught` }, ...s.results.map(r => el('span', { class: r.status === 'caught' ? 'hit' : '' })));
+    const parts = [meter, el('p', { text: `${subject} caught ${s.caught} of ${plural(s.total, 'small mistake')} planted in the code one at a time (for example + changed to −, < changed to <=, a number nudged, or an error check removed).` })];
+    if (weak(s)) parts.push(el('p', { class: 'warning-box', text: 'The checks are weak: most planted mistakes went unnoticed, so a pass says little. Add a case where you know the answer and run again.' }));
+    if (s.survived.length) {
+      parts.push(el('p', { text: 'The checks would not notice if:' }),
+        el('ul', { class: 'confirm' }, ...s.survived.map(m => el('li', {}, `line ${m.line}: `, ...withCode(m.description)))),
+        el('p', { class: 'note', text: 'Some of these changes may make no difference to any result (for example < versus <= when two values are never equal). For the others, a case that exposes them, such as your own known answer, makes the checks stronger.' }));
+    } else parts.push(el('p', { class: 'note', text: 'Every planted mistake made at least one check fail.' }));
+    return section('How strong the checks are', ...parts);
+  }
+  const questionText = q => typeof q === 'string' ? sentence(q) : sentence(q.question) + (q.default ? ` (assumed: ${q.default})` : '');
+
   function showResult(result, canned) {
     const box = $('result');
     box.hidden = false;
     $('output-empty').hidden = true;
     $('progress').hidden = true;
     box.replaceChildren();
-    if (canned) box.append(el('p', { class: 'canned', text: 'Example result, prepared in advance with scripted model replies so you can see what you get. The code and tests were really run. Connect a model in the API tab to run your own.' }));
+    if (canned) {
+      const others = Object.keys(EXAMPLE_NAMES).filter(k => k !== result.mode && globalThis.CompassExamples && globalThis.CompassExamples[k]);
+      box.append(el('div', { class: 'canned' },
+        el('p', { text: 'Example result, prepared in advance with scripted model replies so you can see what you get. The code and tests were really run. Connect a model in the API tab to run your own.' }),
+        others.length ? el('div', { class: 'row' }, ...others.map(k => el('button', { type: 'button', class: 'small', text: 'Example: ' + EXAMPLE_NAMES[k].toLowerCase(), onclick: () => runExample(k) }))) : null));
+    }
     if (result.mode === 'idea') box.append(...renderIdea(result));
+    else if (result.mode === 'improve') box.append(...renderImprove(result));
     else box.append(...renderCode(result));
     box.append(howMade(result));
     box.scrollIntoView({ block: 'start', behavior: 'smooth' });
@@ -426,6 +483,7 @@
       }
       if (passed === total) return { cls: decisions ? 'attention' : 'passed', line: `Your code passed all ${plural(total, 'check')}`, alert: tail };
     }
+    if (passed === total && weak(result.strength)) return { cls: 'attention', line: `Passed all ${plural(total, 'check')}, but the checks are weak`, alert: `They caught only ${result.strength.caught} of ${result.strength.total} planted mistakes. ${tail}` };
     if (passed === total) return { cls: decisions ? 'attention' : 'passed', line: `Passed all ${plural(total, 'check')}`, alert: tail };
     return { cls: 'attention', line: `${passed} of ${plural(total, 'check')} passed`, alert: 'The failing checks and what to do are below.' };
   }
@@ -440,6 +498,12 @@
     const rejected = (result.rounds || []).filter(r => !r.accepted).length;
     if (rejected) facts.push(`${plural(rejected, 'fix attempt was', 'fix attempts were')} rejected because ${rejected === 1 ? 'it' : 'they'} broke or fixed nothing.`);
     if ((result.removed || []).length) facts.push(`${plural(result.removed.length, 'test was', 'tests were')} removed because ${result.removed.length === 1 ? 'it was' : 'they were'} wrong.`);
+    const held = result.results.filter(r => r.heldOut);
+    if (held.length) {
+      const heldFailed = held.filter(r => r.status !== 'pass').length;
+      facts.push(`${plural(held.length, 'held-out check')}, never shown to the AI that fixed the code, ${heldFailed ? heldFailed + ' failed' : held.length === 1 ? 'passed' : 'all passed'}.`);
+    }
+    if (result.strength && result.strength.total) facts.push(`The checks caught ${result.strength.caught} of ${result.strength.total} planted mistakes.`);
     const confirmed = (result.findings || []).filter(f => f.verified === 'confirmed');
     if (result.findings && result.depth !== 'Quick' && !result.notice) facts.push(confirmed.length ? `Review: ${plural(confirmed.length, 'problem')} confirmed by a failing test${confirmed.every(f => f.fixed) ? ', all fixed' : confirmed.some(f => f.fixed) ? ', some fixed' : ''}.` : 'Review: no problem that changes a result was confirmed.');
     out.push(el('div', { class: 'verdict ' + v.cls }, el('p', { class: 'verdict-line', text: v.line }), v.alert ? el('p', { class: 'verdict-alert', text: v.alert }) : null, facts.length ? el('p', { class: 'verdict-sub', text: facts.join(' ') }) : null));
@@ -491,8 +555,9 @@
     for (const f of confirmed.filter(f => !f.fixed)) confirmItems.push(el('li', {}, el('strong', { text: f.title + '. ' }), (f.note || f.why || '') + ' ', details('The failing test', el('pre', { class: 'raw', text: f.test + '\n\n' + (f.result ? f.result.message : '') }))));
     for (const u of result.unsure || []) confirmItems.push(el('li', {}, el('strong', { text: 'Check “' + (u.title || u.name) + '” failed, and it is unclear what the right answer is. ' }), u.reason || ''));
     for (const r of result.results.filter(r => r.status === 'flaky')) confirmItems.push(el('li', { text: `“${r.title}” passed on one run and failed on another. Look for randomness or state that carries over between calls.` }));
+    for (const a of (result.spec && result.spec.answered) || []) confirmItems.push(el('li', { text: `You ${a.isDefault ? 'accepted' : 'answered'}: ${a.question} ${a.answer}` }));
     for (const a of (result.spec && result.spec.assumptions) || []) confirmItems.push(el('li', { text: 'Assumed: ' + a }));
-    for (const q of [...((result.spec && result.spec.questions) || []), ...(result.openQuestions || [])]) confirmItems.push(el('li', { text: sentence(q) }));
+    for (const q of [...((result.spec && result.spec.questions) || []), ...(result.openQuestions || [])]) confirmItems.push(el('li', { text: questionText(q) }));
     if (!result.input || !result.input.knownCase) confirmItems.push(el('li', { text: 'You did not give a case with a known answer. Add one and run again: it is the strongest single check.' }));
     if (confirmItems.length) out.push(section('Confirm before you rely on it', el('ul', { class: 'confirm' }, ...confirmItems)));
 
@@ -502,12 +567,15 @@
       checkList.append(el('li', { class: 'chk chk-' + r.status },
         el('span', { class: 'chk-icon', 'aria-hidden': 'true', text: ICON[r.status] || '?' }),
         el('div', {},
-          el('p', {}, el('span', { class: 'chk-kind', text: r.label }), ' ', el('span', { text: r.title }), el('span', { class: 'sr-only', text: ' — ' + r.status })),
+          el('p', {}, el('span', { class: 'chk-kind', text: r.label }), ' ', el('span', { text: r.title }), r.heldOut ? el('span', { class: 'tag', title: 'Never shown to the AI that fixed the code', text: 'held out' }) : null, el('span', { class: 'sr-only', text: ' — ' + r.status })),
           r.status !== 'pass' ? el('p', { class: 'chk-msg', text: r.message.split('\n').slice(-3).join('\n') }) : null,
           r.source ? details('Test code', el('pre', { class: 'raw', text: r.source })) : null)));
     }
     out.push(section(`Checks it was run on (${result.results.filter(r => r.status === 'pass').length} of ${result.results.length} passed)`, checkList,
+      el('p', { class: 'honest', text: 'Passing these checks shows the code does what they test. It does not show that the method is right for your research: that judgement stays with you.' }),
       el('div', { class: 'row' }, downloadButton('test_solution.py', () => testsFile(result), 'Download the tests'))));
+    const strong = strengthSection(result.strength, 'The checks');
+    if (strong) out.push(strong);
 
     if ((result.removed || []).length) {
       out.push(details(`${plural(result.removed.length, 'test')} removed`, el('ul', { class: 'confirm' }, ...result.removed.map(r => el('li', {}, el('strong', { text: Pipeline.readable(r.name) + '. ' }), r.reason, r.work ? el('pre', { class: 'raw', text: 'Recomputed: ' + r.work }) : null)))));
@@ -520,6 +588,76 @@
         el('ul', { class: 'confirm' }, ...unconfirmed.map(f => el('li', {}, el('strong', { text: f.title + '. ' }), (f.note || f.why || '') + ` (${f.verified})`)))));
     }
     if (result.agreement) out.push(el('p', { class: 'note', text: `Two versions were written independently: version 1 passed ${Math.max(result.agreement.first, 0)} and version 2 passed ${Math.max(result.agreement.second, 0)} of ${result.agreement.total} checks; they agreed on ${result.agreement.same}.` }));
+    if (result.context && result.context.length) out.push(el('p', { class: 'note', text: 'Project files read: ' + result.context.map(f => f.path + ' (' + f.why + ')').join('; ') }));
+    return out;
+  }
+
+  function renderImprove(result) {
+    const out = [];
+    const cmp = result.comparison || [];
+    const same = cmp.filter(c => c.status === 'match').length;
+    const fmt = x => x >= 10 ? x.toFixed(0) : x.toFixed(1);
+    let line, cls = result.status === 'passed' ? 'passed' : result.status === 'failed' ? 'failed' : 'attention';
+    let alert = '';
+    if (result.notice) line = 'Nothing to compare yet';
+    else if (result.loadError) line = 'The rewrite could not run';
+    else if (same === cmp.length) line = `Same results as your original on all ${plural(cmp.length, 'input')}`;
+    else { line = `Different results on ${cmp.length - same} of ${plural(cmp.length, 'input')}`; alert = 'Keep using your original until the differences below are resolved.'; }
+    const sp = result.speed;
+    if (sp && same === cmp.length) {
+      const said = sp.verdict === 'faster' ? `About ${fmt(sp.speedup)}× faster in your browser.` : sp.verdict === 'slower' ? `About ${fmt(1 / sp.speedup)}× slower in your browser.` : 'No clear difference in speed.';
+      alert = result.speedWanted && sp.verdict !== 'faster' ? said + ' Same results, but not faster: keep your original.' : said;
+    }
+    if (weak(result.strength)) alert += ' The comparison inputs are weak (see below).';
+    const facts = [];
+    const accepted = (result.rounds || []).filter(r => r.accepted).length;
+    const rejected = (result.rounds || []).filter(r => !r.accepted).length;
+    const firstBad = (result.initial || []).filter(r => r.status !== 'match').length;
+    if (firstBad) facts.push(`The first rewrite differed on ${plural(firstBad, 'input')}.`);
+    if (accepted) facts.push(`${plural(accepted, 'fix', 'fixes')} applied.`);
+    if (rejected) facts.push(`${plural(rejected, 'fix attempt was', 'fix attempts were')} rejected.`);
+    const held = cmp.filter(c => c.held);
+    if (held.length) facts.push(`${plural(held.length, 'input was', 'inputs were')} held out: the AI that fixed the rewrite saw only ${held.length === 1 ? 'its label' : 'their labels'}.`);
+    if (result.tolerance && cmp.length) facts.push(`Results compared ${result.tolerance}.`);
+    out.push(el('div', { class: 'verdict ' + cls }, el('p', { class: 'verdict-line', text: line }), alert ? el('p', { class: 'verdict-alert', text: alert.trim() }) : null, facts.length ? el('p', { class: 'verdict-sub', text: facts.join(' ') }) : null));
+    if (result.notice) { out.push(section('What happened', el('p', { text: result.notice }), result.loadError ? el('pre', { class: 'raw', text: result.loadError }) : null)); return out; }
+    if (result.loadError) out.push(section('The error', el('pre', { class: 'raw', text: result.loadError })));
+
+    const name = (result.spec && result.spec.function) || 'solution';
+    const codeBox = el('div', { class: 'code-box' }, el('div', { class: 'code-head' }, el('h3', { text: 'New version' }),
+      el('div', { class: 'code-actions' }, copyButton(() => result.code, 'Copy code'), downloadButton(name + '.py', () => result.code, 'Download .py'))));
+    const bar = el('div', { class: 'seg', role: 'group', 'aria-label': 'Code view' });
+    const holder = el('div');
+    for (const [label, make] of Object.entries({ 'New version': () => codeBlock(result.code), 'What changed': () => diffBlock(result.original, result.code), 'Your original': () => codeBlock(result.original) })) {
+      const b = el('button', { type: 'button', class: 'small', text: label, 'aria-pressed': 'false' });
+      b.addEventListener('click', () => { for (const x of bar.children) x.setAttribute('aria-pressed', String(x === b)); holder.replaceChildren(make()); });
+      bar.append(b);
+    }
+    codeBox.append(bar, holder);
+    bar.children[0].click();
+    out.push(codeBox);
+
+    const different = cmp.filter(c => c.status !== 'match');
+    if (different.length) out.push(section('Where the results differ', el('ul', { class: 'confirm' }, ...different.map(c => el('li', {}, el('strong', { text: c.label + '. ' }), c.held ? el('span', { class: 'tag', text: 'held out' }) : null, ' ', c.detail, details('The input', el('pre', { class: 'raw', text: c.args })))))));
+    if ((result.notes || []).length) out.push(section('Check before you switch', el('ul', { class: 'confirm' }, ...result.notes.map(n => el('li', { text: 'The new version ' + n + '. Code that uses the result may need to handle that.' })))));
+    if (sp) {
+      const t = x => x >= 1 ? x.toFixed(2) + ' s' : x >= 1e-3 ? (x * 1e3).toFixed(2) + ' ms' : (x * 1e6).toFixed(1) + ' µs';
+      out.push(section('Speed', el('table', { class: 'speed' }, el('tbody', {},
+        el('tr', {}, el('th', { scope: 'row', text: 'Your original' }), el('td', { text: t(sp.original) + ' per call' }), el('td', { class: 'note', text: `${sp.originalRuns.length} runs: ${sp.originalRuns.map(t).join(', ')}` })),
+        el('tr', {}, el('th', { scope: 'row', text: 'New version' }), el('td', { text: t(sp.new) + ' per call' }), el('td', {})),
+        el('tr', {}, el('th', { scope: 'row', text: 'Speed-up' }), el('td', { text: fmt(sp.speedup) + '×' }), el('td', { class: 'note', text: `timing noise about ${Math.round(sp.noise * 100)}%` })))),
+        el('p', { class: 'note', text: `Timed on “${sp.input}”, in your browser with Pyodide, alternating the two versions. A difference is claimed only if it is larger than ${Math.round((sp.band || 0.15) * 100)}% (the measured noise, with a 15% minimum). Native Python speeds differ in size, usually not in direction.` })));
+    }
+    const list = el('ul', { class: 'checks' }, ...cmp.map(c => el('li', { class: 'chk chk-' + (c.status === 'match' ? 'pass' : 'fail') },
+      el('span', { class: 'chk-icon', 'aria-hidden': 'true', text: c.status === 'match' ? '✓' : '✗' }),
+      el('div', {}, el('p', {}, el('span', { text: c.label }), c.held ? el('span', { class: 'tag', title: 'The AI that fixed the rewrite saw only this label', text: 'held out' }) : null,
+        el('span', { class: 'sr-only', text: c.status === 'match' ? ' — same' : ' — different' })),
+        c.status === 'match' && c.detail ? el('p', { class: 'note', text: c.detail }) : null))));
+    out.push(section(`Inputs compared (${same} of ${cmp.length} gave the same result)`, list,
+      el('p', { class: 'honest', text: 'The same results on these inputs show the rewrite behaves like your original on them, not on every possible input. The expected results came from your original code, never from the AI.' }),
+      el('div', { class: 'row' }, downloadButton('compare_inputs.py', () => `# Inputs Research Compass used to compare the two versions of ${name}.\n${result.cases || ''}`, 'Download the inputs'))));
+    const strong = strengthSection(result.strength, 'The comparison inputs');
+    if (strong) out.push(strong);
     if (result.context && result.context.length) out.push(el('p', { class: 'note', text: 'Project files read: ' + result.context.map(f => f.path + ' (' + f.why + ')').join('; ') }));
     return out;
   }

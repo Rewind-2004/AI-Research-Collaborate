@@ -60,6 +60,107 @@ test('write flow: wrong test removed, code fixed, unconfirmed finding hidden, st
   assert.ok(testPrompts.every(s => !s.user.includes('total +=')), 'test writer and checker must not see the code');
   assert.ok(model.seen.find(s => s.step === 'tests').user.includes(KNOWN), 'test writer gets the known case');
   assert.ok(events.includes('Verify the review findings'));
+
+  // Held-out check: the scale test failed on the buggy code, but the fixer saw only its category.
+  assert.deepEqual(result.heldOut, ['test_scale_milliseconds']);
+  const fixPrompt = model.seen.find(s => s.step === 'fix').user;
+  assert.ok(!fixPrompt.includes('0.001') && !fixPrompt.includes('test_scale_milliseconds'), 'held-out test must not reach the fixer');
+  assert.match(fixPrompt, /Checks you cannot see also fail.*very different scales/);
+  assert.ok(result.results.find(r => r.name === 'test_scale_milliseconds').heldOut);
+  // Test strength ran on the final code.
+  assert.ok(result.strength.total >= 5 && result.strength.caught >= result.strength.total - 2, JSON.stringify(result.strength));
+  assert.ok(events.includes('Measure test strength'));
+});
+
+test('held-out choice: a quarter of the AI tests, scale and property first, never your own case', () => {
+  assert.deepEqual(Pipeline.chooseHeldOut(['test_known_a', 'test_hand_b', 'test_edge_c']), []);
+  assert.deepEqual(Pipeline.chooseHeldOut(['test_known_a', 'test_hand_b', 'test_edge_c', 'test_property_d']), ['test_property_d']);
+  assert.deepEqual(Pipeline.chooseHeldOut(['test_hand_1', 'test_scale_2', 'test_edge_3', 'test_property_4', 'test_hand_5', 'test_scale_6', 'test_edge_7', 'test_hand_8', 'test_hand_9']), ['test_scale_2', 'test_scale_6', 'test_property_4']);
+});
+
+test('weak tests make the result need attention even when every check passes', async () => {
+  const model = scriptedModel({
+    spec: [SPEC], code: [fence(RIGHT)],
+    tests: [fence('def test_hand_runs():\n    integrate([0, 1], [1, 1])')],
+    review: [JSON.stringify({ findings: [] })],
+  });
+  const result = await Pipeline.writeCode({ task: 'Integrate readings.', depth: 'standard' }, { config: {}, llm: model, runner: nodeRunner() });
+  assert.ok(result.results.every(r => r.status === 'pass'));
+  assert.ok(result.strength.total >= 4 && result.strength.caught / result.strength.total < 0.5, JSON.stringify(result.strength));
+  assert.equal(result.status, 'attention');
+  assert.ok(result.strength.survived.some(m => /→/.test(m.description)));
+});
+
+const QSPEC = JSON.stringify({ ...JSON.parse(SPEC), questions: [{ question: 'Should times out of order be sorted first?', why: 'Unsorted times give negative widths.', default: 'No, raise an error', options: ['Sort them first'] }] });
+
+test('clarify first: accepting the defaults costs no extra request', async () => {
+  const model = scriptedModel({ spec: [QSPEC], code: [fence(RIGHT)], tests: [fence('def test_known_three_readings():\n    check_close(integrate([0, 1, 4], [0, 2, 2]), 7.0)')], review: [JSON.stringify({ findings: [] })] });
+  let asked = null;
+  const result = await Pipeline.writeCode({ task: 'Integrate readings.', depth: 'standard', askFirst: true },
+    { config: {}, llm: model, runner: nodeRunner(), askUser: async questions => { asked = questions; return [null]; } });
+  assert.equal(asked[0].default, 'No, raise an error');
+  assert.deepEqual(asked[0].options, ['No, raise an error', 'Sort them first']);
+  assert.equal(model.seen.filter(s => s.step === 'spec').length, 1);
+  assert.equal(result.spec.answered[0].answer, 'No, raise an error');
+  assert.match(model.seen.find(s => s.step === 'code').user, /Answers from the scientist:\n- Should times out of order be sorted first\? No, raise an error/);
+});
+
+test('clarify first: a changed answer re-plans, and every later step sees it', async () => {
+  const model = scriptedModel({ spec: [QSPEC, SPEC], code: [fence(RIGHT)], tests: [fence('def test_known_three_readings():\n    check_close(integrate([0, 1, 4], [0, 2, 2]), 7.0)')], review: [JSON.stringify({ findings: [] })] });
+  const result = await Pipeline.writeCode({ task: 'Integrate readings.', depth: 'standard', askFirst: true },
+    { config: {}, llm: model, runner: nodeRunner(), askUser: async () => ['Sort them first'] });
+  assert.equal(model.seen.filter(s => s.step === 'spec').length, 2);
+  for (const step of ['code', 'tests', 'review']) assert.match(model.seen.find(s => s.step === step).user, /Sort them first/);
+  assert.equal(result.spec.answered[0].isDefault, false);
+});
+
+test('clarify first is skipped when switched off', async () => {
+  const model = scriptedModel({ spec: [QSPEC], code: [fence(RIGHT)], tests: [fence('def test_known_three_readings():\n    check_close(integrate([0, 1, 4], [0, 2, 2]), 7.0)')], review: [JSON.stringify({ findings: [] })] });
+  let called = false;
+  const result = await Pipeline.writeCode({ task: 'Integrate readings.', depth: 'standard', askFirst: false }, { config: {}, llm: model, runner: nodeRunner(), askUser: async () => { called = true; } });
+  assert.equal(called, false);
+  assert.equal(result.spec.questions[0].question, 'Should times out of order be sorted first?');
+});
+
+const RM_ORIGINAL = 'def running_mean(x, window):\n    """Mean of each run of `window` consecutive values."""\n    if window <= 0:\n        raise ValueError("window must be positive")\n    return [sum(x[i:i + window]) / window for i in range(len(x) - window + 1)]\n';
+const RM_V1 = 'def running_mean(x, window):\n    if window <= 0:\n        raise ValueError("window must be positive")\n    total = sum(x[:window])\n    out = [total / window]\n    for i in range(window, len(x)):\n        total += x[i] - x[i - window]\n        out.append(total / window)\n    return out\n';
+const RM_V2 = 'import math\n\ndef running_mean(x, window):\n    """Mean of each run of `window` consecutive values, in O(n) time."""\n    if window <= 0:\n        raise ValueError("window must be positive")\n    n = len(x)\n    if n < window:\n        return []\n    if not all(math.isfinite(v) for v in x):\n        # NaN or infinity would poison a running total, so sum each window directly.\n        return [sum(x[i:i + window]) / window for i in range(n - window + 1)]\n    total = sum(x[:window])\n    out = [total / window]\n    for i in range(window, n):\n        total += x[i] - x[i - window]\n        out.append(total / window)\n    return out\n';
+const RM_CASES = 'import random\n\ndef cases():\n    random.seed(1)\n    return [\n        dict(args=([1.0, 2.0, 3.0, 4.0], 2), label="simple increasing"),\n        dict(args=([1.0, 2.0, float("nan"), 4.0, 5.0], 2), label="contains NaN"),\n        dict(args=([], 3), label="empty list"),\n        dict(args=([5.0], 1), label="single value, window 1"),\n        dict(args=([7.0, 8.0], 5), label="shorter than the window"),\n        dict(args=([1.0, 2.0], 0), label="window of zero"),\n        dict(args=([-1.5, 2.5, -3.5, 4.5], 3), label="negative values"),\n        dict(args=([1e-300, 1e-300, 1e-300], 2), label="tiny magnitudes"),\n        dict(args=([1e12, 1e12 + 1, 1e12 + 2], 2), label="large magnitudes"),\n        dict(args=([float("inf"), 1.0, 2.0], 2), label="contains infinity"),\n        dict(args=([random.uniform(-10, 10) for _ in range(50)], 7), label="random values"),\n    ]\n\ndef big_case():\n    random.seed(2)\n    return ([random.uniform(0, 1) for _ in range(20000)], 200)\n';
+const RM_SPEC = JSON.stringify({ function: 'running_mean', signature: 'def running_mean(x, window)', summary: 'Mean of each window of consecutive values.', inputs: [{ name: 'x', meaning: 'values' }, { name: 'window', meaning: 'window length' }], returns: 'list of means', assumptions: [], questions: [] });
+
+test('improve flow: original is the reference, held-out inputs stay hidden, speed and strength measured', async () => {
+  const model = scriptedModel({ describe: [RM_SPEC], cases: [fence(RM_CASES)], improve: [fence(RM_V1)], improvefix: [fence(RM_V2)] });
+  const result = await Pipeline.improveCode({ code: RM_ORIGINAL, goal: 'Make it fast for long recordings.', depth: 'standard', tolerance: '1e-9' }, { config: {}, llm: model, runner: nodeRunner() });
+  assert.equal(result.mode, 'improve');
+  assert.equal(result.code, RM_V2);
+  assert.equal(result.status, 'passed', JSON.stringify(result.comparison.filter(c => c.status !== 'match')));
+  assert.equal(result.comparison.length, 12);
+  assert.deepEqual(result.comparison.filter(c => c.held).map(c => c.label), ['shorter than the window', 'contains infinity']);
+  assert.equal(result.initial.filter(c => c.status !== 'match').length, 4);
+  const fixPrompt = model.seen.find(s => s.step === 'improvefix').user;
+  assert.match(fixPrompt, /contains NaN/);
+  assert.match(fixPrompt, /cannot see also differ.*shorter than the window; contains infinity/);
+  assert.ok(!fixPrompt.includes('[7.0, 8.0]') && !fixPrompt.includes('inf, 1.0'), 'held-out inputs must not reach the fixer');
+  assert.ok(!model.seen.find(s => s.step === 'improve').user.includes('nan'), 'the rewriter never sees the inputs');
+  assert.equal(result.speed.verdict, 'faster');
+  assert.ok(result.speed.speedup > 2, JSON.stringify(result.speed));
+  assert.ok(result.strength.total >= 6 && result.strength.caught / result.strength.total >= 0.5, JSON.stringify(result.strength));
+});
+
+test('improve flow: a rewrite that is not faster is flagged when speed was the goal', async () => {
+  const model = scriptedModel({ describe: [RM_SPEC], cases: [fence(RM_CASES)], improve: [fence(RM_ORIGINAL.replace('Mean of each', 'Mean of every'))] });
+  const result = await Pipeline.improveCode({ code: RM_ORIGINAL, goal: 'Make it faster.', depth: 'quick' }, { config: {}, llm: model, runner: nodeRunner() });
+  assert.ok(result.comparison.every(c => c.status === 'match'));
+  assert.notEqual(result.speed.verdict, 'faster');
+  assert.equal(result.status, 'attention');
+});
+
+test('comparison catches in-place changes and different errors', async () => {
+  const runner = nodeRunner();
+  const bad = 'def running_mean(x, window):\n    x.sort()\n    if window <= 0:\n        raise ZeroDivisionError("no")\n    return [sum(x[i:i + window]) / window for i in range(len(x) - window + 1)]\n';
+  const out = await runner.compare({ original: RM_ORIGINAL, code: bad, cases: 'def cases():\n    return [([3.0, 1.0, 2.0], 2), ([1.0], 0)]\n', func: 'running_mean' });
+  assert.match(out.results[0].detail, /changes its inputs/);
+  assert.match(out.results[1].detail, /original raised ValueError, the new version raised ZeroDivisionError/);
 });
 
 test('a wrong AI test that passed only on the buggy code cannot block a correct fix', async () => {

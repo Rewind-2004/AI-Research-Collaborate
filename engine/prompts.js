@@ -44,7 +44,7 @@
     system: 'You turn a scientist\'s request into a precise Python function interface. You do not write the implementation. Reply with JSON only.',
     user: [brief(project), contextBlock(context), 'Request:\n' + task,
       'Design one top-level function that does what the request asks. Keep any function name the request gives, and reuse names, column names and units from the project files. If the task is mostly a plot or a file, design a function that returns the figure or table so it can be checked.',
-      'Reply as {"function": "name", "signature": "def name(arg1, arg2, *, option=default) -> type", "summary": "one sentence", "inputs": [{"name": "", "meaning": "", "type": "", "units": ""}], "returns": "what and in which units", "assumptions": ["each choice you made that the request did not state"], "questions": ["anything the scientist should confirm before relying on the result"]}'].filter(Boolean).join('\n\n'),
+      'Reply as {"function": "name", "signature": "def name(arg1, arg2, *, option=default) -> type", "summary": "one sentence", "inputs": [{"name": "", "meaning": "", "type": "", "units": ""}], "returns": "what and in which units", "assumptions": ["each choice you made that the request did not state"], "questions": [{"question": "only a choice that would change the result", "why": "how the answer changes the result", "default": "what you will assume if not told", "options": ["the default", "another reasonable choice"]}]}. Ask at most 3 questions, and only when a reasonable scientist could want a different answer; use [] when the request is clear.'].filter(Boolean).join('\n\n'),
     maxTokens: 2000,
   });
 
@@ -83,11 +83,12 @@
     maxTokens: 3000,
   });
 
-  const fix = ({ task, spec: s, codeText, failures, loadError, rejected }) => ({
+  const fix = ({ task, spec: s, codeText, failures, loadError, rejected, hidden }) => ({
     system: 'You fix Python code using the exact results of tests that were run on it. Reply with only the corrected code in one ```python block.',
     user: ['Goal: ' + task, specText(s), 'Current code:\n```python\n' + codeText + '```',
       loadError ? 'The code could not be imported:\n' + loadError
         : 'These checks failed:\n' + failures.map(f => `### ${f.name}\n${f.source ? f.source + '\n' : ''}Result: ${f.message}`).join('\n\n'),
+      hidden && hidden.length ? 'Checks you cannot see also fail. They are about: ' + hidden.join('; ') + '. Fix the general behaviour; do not guess their inputs.' : '',
       rejected && rejected.length ? 'Earlier fix attempts were rejected because ' + rejected.join('; ') + '. Try a different correction.' : '',
       'Find the cause and fix it. Keep the function name and signature. Do not special-case these inputs: the code will be re-run on other checks you have not seen. Return the complete corrected code in one ```python block.'].filter(Boolean).join('\n\n'),
     maxTokens: 6000,
@@ -114,7 +115,7 @@
     system: 'You describe what a scientist wants a piece of code to do, as a function interface. Reply with JSON only.',
     user: ['Code:\n```python\n' + codeText + '```', description ? 'What the scientist says it should do:\n' + description : '',
       'Pick the main function to test (the one the description is about). Describe what it SHOULD do according to the scientist\'s words; where they are silent, describe the evident intent, not the code\'s quirks.',
-      'Reply as {"function": "name", "signature": "def ... exactly as in the code", "summary": "one sentence", "inputs": [{"name": "", "meaning": "", "type": "", "units": ""}], "returns": "", "assumptions": ["intent you inferred rather than read in the description"], "questions": []}'].filter(Boolean).join('\n\n'),
+      'Reply as {"function": "name", "signature": "def ... exactly as in the code", "summary": "one sentence", "inputs": [{"name": "", "meaning": "", "type": "", "units": ""}], "returns": "", "assumptions": ["intent you inferred rather than read in the description"], "questions": [{"question": "only a choice that would change the result", "why": "how the answer changes the result", "default": "what you will assume if not told", "options": ["the default", "another reasonable choice"]}]}. Ask at most 3 questions, only about behaviour the description leaves open and that would change a result; use [] otherwise.'].filter(Boolean).join('\n\n'),
     maxTokens: 2000,
   });
 
@@ -137,7 +138,39 @@
     maxTokens: 5000,
   });
 
-  const api = { HELPERS, LENSES, brief, specText, selectFiles, spec, code, tests, judge, fix, review, describeCode, ideaQueries, ideaReport };
+  /* Improve my code: the original is the reference. The input writer never writes expected values
+     (the original computes them) and the rewriter never sees the inputs. */
+  const cases = ({ codeText, spec: s, goal, dataNotes }) => ({
+    system: 'You choose test inputs for comparing two versions of a Python function. You do not write expected outputs: the original code will compute them.',
+    user: ['Original code:\n```python\n' + codeText + '```', specText(s), goal ? 'The new version is meant to: ' + goal : '',
+      dataNotes ? 'What the project\'s data files look like:\n' + dataNotes : '',
+      `Write \`def cases():\` returning a list of 12 to 25 inputs for \`${s.function}\`. Each item is a tuple of positional arguments, or a dict with keys "args", "kwargs" and "label" (a few words saying what the input tests). Cover typical inputs and, where they make sense for these input types: empty, a single element, zero, negative values, NaN, inf, -0.0, repeated values, unsorted values, very small and very large magnitudes, and a few random inputs made with a fixed seed. Inputs the original rejects with an error are welcome: the new version must raise the same kind of error.`,
+      'Also write `def big_case():` returning one input large enough that the original takes roughly 0.1 to 1 second, for timing.',
+      'You may import math, random and numpy. Do not import or call the function. Return only the code in one ```python block.'].filter(Boolean).join('\n\n'),
+    maxTokens: 4000,
+  });
+
+  const improve = ({ codeText, spec: s, goal, context, project }) => ({
+    system: 'You rewrite Python for a scientist without changing what it computes. Reply with only the complete new code in one ```python block.',
+    user: [brief(project), contextBlock(context), 'What should change: ' + (goal || 'make it clearer and faster'), specText(s),
+      'Original code:\n```python\n' + codeText + '```',
+      `Keep \`${s.function}\` with the same name and signature, and the same result for every input, including empty inputs, NaN, infinities and the errors it raises. Do not modify the inputs unless the original does. You may restructure, simplify or vectorize (for example with numpy). Keep every other function the file defines.`,
+      'Return the complete new file in one ```python block.'].filter(Boolean).join('\n\n'),
+    maxTokens: 6000,
+  });
+
+  const improveFix = ({ codeText, original, goal, spec: s, mismatches, hiddenLabels, loadError }) => ({
+    system: 'You correct a rewritten Python function so that it gives exactly the same results as the original. Reply with only the corrected code in one ```python block.',
+    user: ['What the rewrite is for: ' + (goal || 'clearer and faster code'), 'Original code (the reference):\n```python\n' + original + '```',
+      'Current rewrite:\n```python\n' + codeText + '```',
+      loadError ? 'The rewrite could not be imported:\n' + loadError
+        : 'Inputs where the rewrite differs from the original:\n' + mismatches.map(m => `- ${m.label}: ${s.function}${m.args.startsWith('(') ? m.args : '(' + m.args + ')'}\n  ${m.detail}`).join('\n'),
+      hiddenLabels && hiddenLabels.length ? 'Inputs you cannot see also differ. They are described as: ' + hiddenLabels.join('; ') + '. Fix the general behaviour; do not guess their values.' : '',
+      'Keep the goal of the rewrite. Do not special-case these inputs. Return the complete corrected file in one ```python block.'].filter(Boolean).join('\n\n'),
+    maxTokens: 6000,
+  });
+
+  const api = { cases, improve, improveFix, HELPERS, LENSES, brief, specText, selectFiles, spec, code, tests, judge, fix, review, describeCode, ideaQueries, ideaReport };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else globalThis.CompassPrompts = api;
 })();

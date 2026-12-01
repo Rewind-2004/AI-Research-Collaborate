@@ -300,17 +300,18 @@ footer p { color: var(--mut); font-size: 14px; }
 .workspace { max-width: 1360px; margin: 0 auto; padding: 24px var(--gutter) 96px; display: grid; grid-template-columns: minmax(300px, 420px) minmax(0, 1fr); gap: clamp(24px, 3vw, 48px); align-items: start; }
 .composer { position: sticky; top: 74px; border: 1px solid var(--line-strong); border-radius: 12px; padding: 20px 22px 22px; max-height: calc(100vh - 90px); overflow: auto; background: var(--paper); }
 .composer > label:first-of-type, .composer [data-modes] > label:first-child { margin-top: 18px; }
-.modes { display: flex; border: 0; padding: 0; margin: 0; }
+.modes { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; border: 0; padding: 0; margin: 0; }
 .modes legend { font-weight: 600; font-size: 15px; padding: 0; margin-bottom: 8px; }
-.modes label { flex: 1; margin: 0; position: relative; }
+.modes label { margin: 0; position: relative; }
 .modes input { position: absolute; inset: 0; opacity: 0; margin: 0; cursor: pointer; }
-.modes span { display: block; height: 100%; text-align: center; padding: 10px 6px; font-size: 14px; font-weight: 500; border: 1px solid var(--line-strong); margin-left: -1px; cursor: pointer; }
-.modes label:first-of-type span { border-radius: 8px 0 0 8px; margin-left: 0; }
-.modes label:last-of-type span { border-radius: 0 8px 8px 0; }
-.modes input:checked + span { background: var(--ink); border-color: var(--ink); color: var(--paper); position: relative; }
-.modes input:focus-visible + span { outline: 3px solid var(--acc); outline-offset: 2px; position: relative; }
-.code-input { font: 13px/1.55 var(--mono); min-height: 12rem; background: var(--wash); }
+.modes span { display: block; height: 100%; text-align: center; padding: 10px 6px; font-size: 14px; font-weight: 500; border: 1px solid var(--line-strong); border-radius: 8px; cursor: pointer; }
+.modes label:hover span { border-color: var(--ink); }
+.modes input:checked + span { background: var(--ink); border-color: var(--ink); color: var(--paper); }
+.modes input:focus-visible + span { outline: 3px solid var(--acc); outline-offset: 2px; }
+.code-input { font: 13px/1.55 var(--mono); min-height: 12rem; background: var(--wash); white-space: pre; overflow-x: auto; overflow-wrap: normal; }
 .composer-foot label { margin-top: 18px; }
+.composer .inline-check { display: flex; gap: 8px; align-items: center; margin-top: 16px; font-weight: 400; font-size: 15px; }
+.composer .inline-check input { width: auto; margin: 0; }
 .project-chip { font-size: 14px; color: var(--mut); margin-top: 16px; }
 .run-row { margin-top: 18px; }
 .run-row .go { flex: 1; }
@@ -323,6 +324,8 @@ footer p { color: var(--mut); font-size: 14px; }
 .gets li { margin-top: 8px; color: var(--mut); }
 .gets strong { color: var(--ink); font-weight: 600; }
 .examples .small, .examples button { min-height: 40px; }
+.canned .row { margin-top: 8px; }
+.canned .small { margin-top: 0; }
 .canned { background: var(--wash); border-left: 3px solid var(--acc); padding: 10px 14px; font-size: 14px; border-radius: 0 8px 8px 0; margin-bottom: 24px; max-width: 80ch; }
 
 .progress-title { font-weight: 600; font-size: 22px; }
@@ -331,7 +334,7 @@ footer p { color: var(--mut); font-size: 14px; }
 .step-icon { font-weight: 700; text-align: center; line-height: 1.6; }
 .step-running .step-icon::before { content: ""; display: inline-block; width: 13px; height: 13px; border: 2px solid var(--line-strong); border-top-color: var(--ink); border-radius: 50%; animation: spin 0.8s linear infinite; vertical-align: -1px; }
 @keyframes spin { to { transform: rotate(360deg); } }
-.step-failed .step-icon, .step-warn .step-icon { color: var(--acc-text); }
+.step-failed .step-icon, .step-warn .step-icon, .step-waiting .step-icon { color: var(--acc-text); }
 .step-skipped { color: var(--mut); }
 .step-label { display: block; font-weight: 500; }
 .step-detail { display: block; color: var(--mut); font-size: 14px; overflow-wrap: anywhere; }
@@ -341,7 +344,7 @@ footer p { color: var(--mut); font-size: 14px; }
 /* ---------- results ---------- */
 .verdict { border-top: 3px solid var(--ink); padding-top: 16px; }
 .verdict.attention, .verdict.failed { border-top-color: var(--acc); }
-.verdict-line { font-size: clamp(28px, 3.2vw, 40px); font-weight: 600; letter-spacing: -0.025em; line-height: 1.1; }
+.verdict-line { font-size: clamp(26px, 2.8vw, 36px); font-weight: 600; letter-spacing: -0.025em; line-height: 1.1; }
 .verdict-sub { color: var(--mut); margin-top: 8px; max-width: 72ch; }
 .verdict-alert { margin-top: 10px; font-weight: 500; max-width: 72ch; }
 .verdict.attention .verdict-alert { color: var(--acc-text); }
@@ -435,3 +438,21 @@ footer p { color: var(--mut); font-size: 14px; }
   html { scroll-behavior: auto; }
   .step-running .step-icon::before { animation: none; border-top-color: var(--line-strong); }
 }
+
+/* ---------- clarify, strength, improve ---------- */
+.clarify { border: 1px solid var(--line-strong); border-radius: 12px; padding: 18px 20px 20px; margin-top: 18px; }
+.clarify h3 { font-size: 19px; }
+.clarify .q { border: 0; padding: 0; margin: 18px 0 0; }
+.clarify legend { font-weight: 600; padding: 0; }
+.clarify .why { color: var(--mut); font-size: 14px; margin-top: 2px; }
+.clarify .opt { display: flex; gap: 8px; align-items: baseline; margin-top: 8px; font-weight: 400; }
+.clarify .opt input[type="radio"] { width: auto; margin: 0; }
+.clarify .other { margin-top: 8px; }
+.tag { font-size: 12px; color: var(--acc-text); border: 1px solid #f1c9ad; background: #fff6ef; border-radius: 999px; padding: 1px 8px; margin-left: 6px; white-space: nowrap; }
+.meter { display: flex; gap: 3px; margin: 8px 0 4px; }
+.meter span { flex: 1; height: 8px; border-radius: 2px; background: var(--line); max-width: 28px; }
+.meter span.hit { background: var(--ink); }
+.honest { color: var(--mut); font-size: 14px; margin-top: 10px; max-width: 76ch; }
+.speed { border-collapse: collapse; margin-top: 8px; font-size: 15px; }
+.speed th, .speed td { text-align: left; padding: 7px 18px 7px 0; border-bottom: 1px solid var(--line); font-variant-numeric: tabular-nums; }
+.speed th { font-weight: 500; }

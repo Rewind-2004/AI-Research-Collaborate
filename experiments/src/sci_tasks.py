@@ -100,9 +100,9 @@ for _id, _t in TASKS.items():
 
 
 def hidden_cases(task):
-    return json.loads(task["hidden_path"].read_text())
+    return json.loads(task["hidden_path"].read_text(encoding="utf-8"))
 
 
 def source(task, kind):
     """Source code of the task's reference / naive / naive_alt implementation."""
-    return Path(task[kind]).read_text()
+    return Path(task[kind]).read_text(encoding="utf-8")

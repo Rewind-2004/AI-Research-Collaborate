@@ -33,7 +33,7 @@ import tempfile
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
-from execute import extract_code, run_limited
+from execute import child_env, extract_code, run_limited
 from format_check import format_check
 from sci_tasks import ROOT, TASKS, hidden_cases, source
 
@@ -152,10 +152,13 @@ def mock_reply(model, task, kind, prompt):
 
 # ---------------------------------------------------------------- execution
 def _python(program, timeout):
+    # The program goes in a file, not on the command line (Windows caps command lines at 32k chars).
     with tempfile.TemporaryDirectory() as d:
+        script = Path(d) / "run.py"
+        script.write_text(program, encoding="utf-8")
         try:
-            return run_limited([sys.executable, "-I", "-c", program], cwd=d, capture_output=True, text=True,
-                               timeout=timeout, env={"MPLBACKEND": "Agg", "PATH": "/usr/bin:/bin"})
+            return run_limited([sys.executable, "-I", str(script)], cwd=d, capture_output=True, text=True,
+                               encoding="utf-8", errors="replace", timeout=timeout, env=child_env())
         except subprocess.TimeoutExpired:
             return None
 

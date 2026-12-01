@@ -204,6 +204,7 @@
         </tbody></table></div>
 
       <h2 class="section-head" id="why">Why it runs checks instead of trusting the code</h2>
+      <p class="lede">Three voltage readings, two programs, no error messages. One assumes a reading every second; the other uses the real timestamps. Only a check you can work out by hand tells you which answer to trust.</p>
       <p class="demo-readings" id="demo-readings">The same three logged readings, (0&nbsp;s, 0&nbsp;V), (1&nbsp;s, 2&nbsp;V) and (4&nbsp;s, 2&nbsp;V), integrated two ways:</p>
       <div class="demo" aria-describedby="demo-readings">
         <figure class="demo-card wrong">
@@ -298,6 +299,7 @@ Check: &lt;paste the check&gt;. Fix the function; keep its name and inputs.</cod
   <section class="tabpanel" id="evidence" role="tabpanel" aria-labelledby="t-evidence" hidden>
     <div class="page">
       <h2>What we tested</h2>
+      <p class="lede">We compared prompting workflows with a small local model (qwen2.5-coder 7B) and a large API model (Meta Muse Spark 1.2) on HumanEval+ and DS-1000 tasks that use NumPy, SciPy and pandas. Correctness was always measured by running unit tests.</p>
       <ul class="stats" aria-label="Findings from our experiments">
         <li><strong>2%</strong> of 337 complaints from an AI reviewing its own code pointed at a real bug. 28% were wrong. <a href="#evidence">E9</a></li>
         <li><strong>4 fixed, 0 broken</strong> when the code was run on a check and the exact error was sent back. <a href="#evidence">E6</a></li>

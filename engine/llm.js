@@ -62,7 +62,9 @@
       Object.assign(headers, { 'x-api-key': config.key, 'anthropic-version': '2023-06-01', 'anthropic-dangerous-direct-browser-access': 'true' });
       body = { model: config.model, max_tokens: maxTokens, system, messages: [{ role: 'user', content: user }] };
     } else if (kind === 'ollama') {
-      body = { model: config.model, stream: false, messages: [{ role: 'system', content: system }, { role: 'user', content: user }], options: { num_ctx: 8192 } };
+      // keep_alive: keep the model in memory between the many requests of one task (Ollama's
+      // default unloads it after 5 minutes, or at once if OLLAMA_KEEP_ALIVE=0 is set).
+      body = { model: config.model, stream: false, keep_alive: '30m', messages: [{ role: 'system', content: system }, { role: 'user', content: user }], options: { num_ctx: 8192 } };
       if (config.think === false) body.think = false;
     } else {
       if (config.key) headers.Authorization = 'Bearer ' + config.key;
@@ -89,18 +91,20 @@
     const data = await response.json();
     let text;
     let usage = { input: 0, output: 0 };
+    let loadSeconds = 0;
     if (kind === 'anthropic') {
       text = (data.content || []).filter(b => b.type === 'text').map(b => b.text).join('');
       usage = { input: data.usage?.input_tokens || 0, output: data.usage?.output_tokens || 0 };
     } else if (kind === 'ollama') {
       text = data.message?.content;
       usage = { input: data.prompt_eval_count || 0, output: data.eval_count || 0 };
+      loadSeconds = (data.load_duration || 0) / 1e9;
     } else {
       text = data.choices?.[0]?.message?.content;
       usage = { input: data.usage?.prompt_tokens || 0, output: data.usage?.completion_tokens || 0 };
     }
     if (typeof text !== 'string') throw new Error('The provider replied without any text. Try another model.');
-    return { text: stripThinking(text), usage, ms: Date.now() - started };
+    return { text: stripThinking(text), usage, ms: Date.now() - started, loadSeconds };
   }
 
   /* Find the first complete JSON object in a reply, ignoring code fences and surrounding prose. */

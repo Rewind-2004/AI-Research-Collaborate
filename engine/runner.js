@@ -122,7 +122,7 @@
   }
 
   class PyRunner extends RunnerCore {
-    constructor({ workerUrl = 'engine/runner-worker.js?v=2528699b4c', index, onProgress } = {}) {
+    constructor({ workerUrl = 'engine/runner-worker.js?v=787ce1e1fe', index, onProgress } = {}) {
       super();
       this.workerUrl = workerUrl;
       this.index = index || globalThis.COMPASS_PYODIDE_INDEX;

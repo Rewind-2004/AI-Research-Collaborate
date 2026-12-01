@@ -128,7 +128,11 @@
     try {
       const reply = await LLM.chat(c, { system: 'Reply with the single word OK.', user: 'Say OK.', maxTokens: 50 });
       connected = fingerprint(c);
-      status.textContent = `Connected. ${c.model} replied in ${(reply.ms / 1000).toFixed(1)} s. Go to the Assistant tab to start.`;
+      const total = reply.ms / 1000;
+      let text = `Connected. ${c.model} replied in ${total.toFixed(1)} s.`;
+      if (reply.loadSeconds > 2) text += ` ${reply.loadSeconds.toFixed(1)} s of that was loading the model into memory; the page now asks Ollama to keep it loaded for 30 minutes, so test again and it should be much faster.`;
+      else if (c.provider === 'ollama' && total > 15) text += ' The model was already loaded, so this is its real speed: it may not fit in your graphics card\'s memory. Try a smaller model (for example gemma4:e4b), or choose Quick in the Assistant tab.';
+      status.textContent = text + ' Go to the Assistant tab to start.';
     } catch (error) {
       connected = null;
       status.textContent = error.message;

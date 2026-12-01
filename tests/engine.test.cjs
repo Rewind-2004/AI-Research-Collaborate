@@ -295,7 +295,7 @@ test('model transport sends the right request shape for each provider', async ()
     const anthropic = url.includes('anthropic');
     const ollama = url.includes('11434');
     const data = anthropic ? { content: [{ type: 'text', text: 'hi' }], usage: { input_tokens: 3, output_tokens: 1 } }
-      : ollama ? { message: { content: '<think>hmm</think>hi' }, prompt_eval_count: 3, eval_count: 1 }
+      : ollama ? { message: { content: '<think>hmm</think>hi' }, prompt_eval_count: 3, eval_count: 1, load_duration: 38.5e9 }
       : { choices: [{ message: { content: 'hi' } }], usage: { prompt_tokens: 3, completion_tokens: 1 } };
     return { ok: true, json: async () => data };
   };
@@ -305,6 +305,8 @@ test('model transport sends the right request shape for each provider', async ()
   assert.equal(a.text, 'hi'); assert.equal(o.text, 'hi'); assert.equal(g.text, 'hi');
   assert.equal(calls[0].init.headers['anthropic-dangerous-direct-browser-access'], 'true');
   assert.equal(calls[1].body.think, false);
+  assert.equal(calls[1].body.keep_alive, '30m');
+  assert.equal(o.loadSeconds, 38.5);
   assert.equal(calls[1].init.headers.Authorization, undefined);
   assert.equal(calls[2].init.headers.Authorization, 'Bearer k');
   assert.ok(calls.every(c => c.init.credentials === 'omit'));

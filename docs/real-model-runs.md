@@ -30,8 +30,8 @@ python tools/real_model_run.py out.json standard docs/runs/2026-12-01/case-check
 | Write code (Deep) | 3 | All correct, every check passed | None | — |
 | Check my code | 9 | The bug was always found and the final formula always right | Correct tests removed as "wrong"; a fix snapped results to 0; a broken `with check_raises` test; a wrong relation test left failing | #22, #23 |
 | Improve my code | 4 | After the fix, both examples come out right: a change in behaviour is caught and heavy memory use is flagged | Malformed inputs counted as "same"; timing at the wrong size; memory use not reported | #25 |
-| Explore an idea | 0 | Not tested yet | | |
-| Project map, literature map (#17) | 0 | Not tested yet | | |
+| Explore an idea | 3 | Sensible ratings; the P vs NP warning works; every paper shown came from the search | One factual error in a summary; a landmark paper not found by the search | not changed (model and search limits) |
+| Project map (#17) | 0 | Not tested yet (the literature map was drawn in every Explore run) | | |
 
 ## Write code: inverse-variance weighted mean (Deep)
 
@@ -155,9 +155,48 @@ like the original, and return `[nan, nan, nan]` for all-zero input where the ori
 Note: the 6.2× and 2.7× speed-ups are not comparable: run 1 was timed on 3500 points, run 2 on
 5000 points, where the 1 GB matrix makes the rewrite slower in the browser (and the timing noisy).
 
+## Explore an idea: three ideas
+
+Live site (`e8a8e3dcc8`, after #25). Literature from OpenAlex; each search returns 8 papers per
+query, 20 in all after removing duplicates.
+
+| Run | Idea and background | Has it been done? | Prior knowledge | Feasibility | Warning | Time |
+|---|---|---|---|---|---|---|
+| [1](runs/2026-12-01/explore-radon-1.json) ([case](runs/2026-12-01/case-explore-radon.json)) | Half-life of radon-220 (about 56 s) with a Geiger counter, with dead-time correction; undergraduate physics student, comfortable with Python | already done | strong | good starting project | none | 2.1 min |
+| [2](runs/2026-12-01/explore-tsp-1.json) ([case](runs/2026-12-01/case-explore-tsp.json)) | A polynomial-time algorithm for the travelling salesman problem found by reinforcement learning; no background given | already done | strong | likely intractable for now | **"The idea depends on the P vs NP problem; if you find a polynomial-time algorithm for TSP, you have proven P = NP"**, with a suggestion to learn better heuristics instead | 1.0 min |
+| [3](runs/2026-12-01/explore-battery-1.json) ([case](runs/2026-12-01/case-explore-battery.json)) | Early ageing of lithium-ion batteries from charging curves in public datasets; mathematics master's student, statistics and Python, little electrochemistry | already done | some | good starting project | none | 2.2 min |
+
+All three literature maps were drawn. In no run did the model mention a paper the search had not
+returned, so every paper on the page exists and links to its DOI or OpenAlex record.
+
+What a user gets, judged idea by idea:
+
+- **TSP:** right on all counts. The warning names the open problem, the closest papers are real
+  reinforcement-learning heuristics for TSP (learned 2-opt, RL combined with LKH, a
+  non-autoregressive solver), and the questions to settle start with "an approximation heuristic,
+  or the P vs NP problem?". The skills table says it needs a background to compare against.
+- **Batteries:** useful. The closest papers (early-life capacity-fade prediction, a CNN on early
+  data, incremental capacity analysis on electric buses) fit the idea, the skills table flags
+  electrochemistry as the gap for a mathematician, and the first steps are concrete (the Oxford
+  ageing dataset, dQ/dV curves, a first regression). **Missing:** the field's landmark paper,
+  Severson et al. 2019 (Nature Energy), and its widely used public dataset. Querying OpenAlex by
+  hand with three phrasings, it was not in the top 8 for any of them, so this is a limit of the
+  search's relevance ranking, not of the queries.
+- **Radon-220:** partly useful. It points to real work on dead-time correction (the
+  variance-to-mean method, correction from the time distribution of events) and lists sensible
+  questions. **But** its summary says the main challenge is "the high-speed temporal resolution
+  required for a 56-second half-life", and its first step asks for a counter "capable of
+  high-frequency pulse output". That is wrong: a 56 s half-life is easily followed with counts in
+  1 to 5 s bins on any classroom counter, and the standard non-paralysable correction with a dead
+  time from the two-source method is what an undergraduate needs. Most papers found are about
+  environmental radon rather than teaching-lab measurement. The page does say that each row comes
+  from abstracts and should be checked, but this error is in the model's own judgement.
+
+Nothing here is a bug in the website's pipeline: the errors come from the model's general knowledge
+and the search engine's ranking. A possible improvement for later: papers that many of the found
+papers cite (OpenAlex returns each paper's references) are often the landmark ones, so listing
+"papers the results cite most" could surface work like Severson et al. without a better search.
+
 ## Not tested yet
 
-- **Explore an idea:** radon-220 half-life with a Geiger counter (undergraduate physics); a
-  polynomial-time travelling salesman algorithm by reinforcement learning (should warn: P vs NP);
-  early ageing of lithium batteries from public charging curves (mathematics master's student).
-- **Project tab:** the project map and the literature map from #17.
+- **Project tab:** the project map from #17 (the literature map was drawn in all three Explore runs).

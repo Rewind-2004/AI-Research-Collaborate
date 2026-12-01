@@ -3,9 +3,10 @@
 Usage: python tools/real_model_run.py <out.json> <quick|standard|deep> <case.json>
 
 The case file gives "mode_label" ("Write code", "Check my code", ...), "task", and optionally
-"known", "code" and "tol" (Improve my code: exact, 1e-12, 1e-9 or 1e-6). The page is driven
-with Playwright in headless Chrome; the saved JSON holds the verdict, the steps, the final code
-and every prompt and reply. Answers to ask-first questions keep their suggested defaults.
+"known", "code", "tol" (Improve my code: exact, 1e-12, 1e-9 or 1e-6) and "background" (Explore
+an idea). The page is driven with Playwright in headless Chrome; the saved JSON holds the
+verdict, the steps, the final code and every prompt and reply. Answers to ask-first questions
+keep their suggested defaults.
 Results of these runs: docs/real-model-runs.md.
 
 Environment: COMPASS_SITE (default: the published site), COMPASS_CHROME (a Chrome executable;
@@ -64,10 +65,13 @@ with sync_playwright() as p:
     page.locator(".modes label", has_text=case["mode_label"]).click()
     if case.get("code"):
         page.locator("#q-code").fill(case["code"])
-    page.locator("#q-depth").select_option(depth)
+    if page.locator("#q-depth").is_visible():  # Explore an idea has no depth
+        page.locator("#q-depth").select_option(depth)
     page.locator("#q-task").fill(case["task"])
     if case.get("known"):
         page.locator("#q-known").fill(case["known"])
+    if case.get("background"):
+        page.locator("#q-background").fill(case["background"])  # Explore an idea
     if case.get("tol"):
         page.locator("#q-tol").select_option(case["tol"])  # Improve my code: how close the results must be
     start = time.time()
@@ -78,7 +82,7 @@ with sync_playwright() as p:
     last = ""
     deadline = start + 60 * 60
     while time.time() < deadline:
-        if page.locator(".verdict-line").count() and page.locator("#stop").is_hidden():
+        if page.locator("#result .verdict").count() and page.locator("#stop").is_hidden():
             break
         if page.locator(".clarify").count() and page.get_by_role("button", name="Continue").count():
             answered.append(page.locator(".clarify").inner_text())
@@ -91,7 +95,7 @@ with sync_playwright() as p:
             log(cur)
             last = cur
         if page.locator("#run").is_visible() and page.locator("#stop").is_hidden() and time.time() - start > 20 and not page.locator(".clarify").count():
-            if page.locator(".verdict-line").count() or "rror" in status:
+            if page.locator("#result .verdict").count() or "rror" in status:
                 break
         time.sleep(5)
     elapsed = time.time() - start
@@ -109,7 +113,11 @@ with sync_playwright() as p:
       const steps = [...document.querySelectorAll('.res-details ol.steps-live li, ol.steps-live.done li')].map(li => li.innerText);
       return { verdict: txt('.verdict-line'), sub: txt('.verdict-sub'), alert: txt('.verdict-alert'),
                status: txt('#run-status'), code: [...document.querySelectorAll('.code-view')].map(c => c.innerText),
-               result_text: txt('#result'), steps, calls };
+               result_text: txt('#result'), steps, calls,
+               ratings: [...document.querySelectorAll('.rating')].map(r => r.innerText.replace(/\\n+/g, ': ')),
+               warning: txt('.warning-box'), summary: txt('.idea-summary'),
+               works: [...document.querySelectorAll('[id^="work-"]')].map(li => ({ text: li.textContent.replace(/\\s+/g, ' ').trim().slice(0, 400), url: li.querySelector('a')?.href || '' })),
+               literature_map: document.querySelectorAll('.lit-svg').length };
     }""")
     data.update({"depth": depth, "elapsed_min": round(elapsed / 60, 1), "answered": answered,
                  "assets": assets, "console": console[-60:]})

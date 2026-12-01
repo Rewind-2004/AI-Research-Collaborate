@@ -92,13 +92,16 @@ def review_prompt(task, with_check):
 
 
 def parse_review(text):
-    body = re.sub(r"^```(?:json)?\s*|\s*```$", "", text.strip())
-    start, end = body.find("{"), body.rfind("}")
-    try:
-        value = json.loads(body[start:end + 1])
-        return value if isinstance(value, dict) and isinstance(value.get("lenses"), list) else None
-    except (ValueError, TypeError):
-        return None
+    """The first JSON object in the reply that has a `lenses` list. Prose before it may contain braces."""
+    decoder = json.JSONDecoder()
+    for match in re.finditer(r"\{", text):
+        try:
+            value, _ = decoder.raw_decode(text, match.start())
+        except ValueError:
+            continue
+        if isinstance(value, dict) and isinstance(value.get("lenses"), list):
+            return value
+    return None
 
 
 def format_review(text):
@@ -413,9 +416,16 @@ def validate():
                  and not r["naive_alt"]["all_hidden"] and r["naive_alt"]["check_passed"])
         ok &= sound
         report[tid] = r
-        print(f"{'OK  ' if sound else 'FAIL'} {tid}: reference {r['reference']['hidden']}, "
-              f"naive {r['naive']['hidden']} (check {'passes' if r['naive']['check_passed'] else 'catches it'}), "
-              f"naive_alt {r['naive_alt']['hidden']} (check {'misses it' if r['naive_alt']['check_passed'] else 'catches it'})")
+        print(f"{'OK  ' if sound else 'FAIL'} {tid}\n"
+              f"     reference: passes {r['reference']['hidden']} hidden cases"
+              f"{'' if r['reference']['all_hidden'] else '  <- should pass all: check your numpy/scipy/pandas install'}\n"
+              f"     bug 1 (naive.py):     passes {r['naive']['hidden']}; researcher's check "
+              f"{'misses it  <- should catch it' if r['naive']['check_passed'] else 'catches it (as designed)'}\n"
+              f"     bug 2 (naive_alt.py): passes {r['naive_alt']['hidden']}; researcher's check "
+              f"{'misses it (as designed: one check is not enough)' if r['naive_alt']['check_passed'] else 'catches it  <- should miss it'}")
+        if not r["reference"]["all_hidden"]:
+            first = grade(task, source(task, "reference"))
+            print("     first reference failure: " + next(c["detail"] for c in first if not c["ok"]))
     return ok, report
 
 

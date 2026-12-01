@@ -53,7 +53,7 @@
     workspace.activeId = project.id;
     const result = compass.saveWorkspaceResult(storage, workspace);
     const messages = [];
-    if (project.example) messages.push('Worked example · synthetic data');
+    if (project.example) messages.push('Worked example with synthetic data');
     if (project.conflictCopy) messages.push('A newer edit exists in another tab. This copy keeps your changes.');
     if (result === 'deleted') messages.push('This project was deleted in another tab. Download your current branch to keep these edits before reloading.');
     if (result === 'unavailable') messages.push('Browser storage is unavailable. Download your branch before closing this page.');
@@ -363,7 +363,7 @@
       selected.message && `Exact output: ${selected.message}`,
       selected.kind === 'result' && `Criteria at the time: ${selected.verification?.expected || 'Not recorded'}`,
       selected.evidence && `Evidence: ${selected.evidence}`,
-    ].filter(Boolean).join(' · ');
+    ].filter(Boolean).join('\n');
     get('branch-hint').textContent = compass.branchHint(project);
     const fix = compass.fixPrompt(project);
     const rounds = compass.failedRounds(project);

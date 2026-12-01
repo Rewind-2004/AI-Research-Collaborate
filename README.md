@@ -1,5 +1,7 @@
 # Research Compass: AI coding for researchers
 
+**Website: https://rewind-2004.github.io/AI-Research-Collaborate/**
+
 AI tools let scientists write analysis code quickly, but code that runs without an error can still give a plausible wrong number. This repository combines a website for researchers with the controlled experiments behind its advice.
 
 - **The website** (repository root) leads with a concrete failure, presents a four-step guide, and gives a workbench for following the steps on your own task. It is a static page that runs in the browser.
@@ -18,7 +20,7 @@ Two don'ts: don't ask the model to review its own code (in E9, 2% of a large mod
 
 ## Try the website
 
-Open `index.html`, or run `python -m http.server 8000` in this directory and visit `localhost:8000`. The first visit loads a worked example with synthetic data. The two branches show a fixed-step assumption giving 3 V·s and the actual timestamps giving 7 V·s.
+Visit https://rewind-2004.github.io/AI-Research-Collaborate/, or open `index.html` locally, or run `python -m http.server 8000` in this directory and visit `localhost:8000`. The first visit loads a worked example with synthetic data. The two branches show a fixed-step assumption giving 3 V·s and the actual timestamps giving 7 V·s.
 
 | Step | In the workbench |
 |---|---|

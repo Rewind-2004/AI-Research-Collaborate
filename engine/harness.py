@@ -14,6 +14,7 @@ and still report the others.
 import ast
 import contextlib
 import copy
+import functools
 import importlib
 import io
 import json
@@ -59,6 +60,62 @@ def _short(value, limit=300):
     return text if len(text) <= limit else text[:limit] + "..."
 
 
+# ---------- what a failure is about ----------
+# A test like check_close(range_30, range_60) compares two results of the code with each other: there
+# is no expected number in it, so "got X, expected Y" would be misleading (Y came from the code too,
+# and a checker would "recompute" it and call the test wrong). Values the code under test returns
+# during a test are remembered by identity, so such comparisons are reported as a relation.
+
+def _remember(value):
+    if value is None or isinstance(value, (bool, int, str, bytes)):
+        return  # small ints and strings are shared objects; identity says nothing about them
+    _state.setdefault("returned", {})[id(value)] = value  # keeping the object keeps its id unique
+    if isinstance(value, (tuple, list)) and len(value) <= 50:
+        for item in value:
+            _remember(item)
+
+
+def _from_code(value):
+    return value is not None and id(value) in _state.get("returned", {}) and _state["returned"][id(value)] is value
+
+
+def _watch(function):
+    @functools.wraps(function)
+    def watched(*args, **kwargs):
+        result = function(*args, **kwargs)
+        _remember(result)
+        return result
+    return watched
+
+
+def _relation(problem):
+    """Reword "got X, expected Y" for a comparison of two results of the code."""
+    _state["relation"] = True
+    text = re.sub(r"got (.+?), expected (.+?)( \(relative tolerance|$)", r"two results of the code that should agree differ: \1 vs \2\3", problem, count=1)
+    return text
+
+
+def _near_zero(a, b):
+    """Expected exactly 0, got a tiny number: often floating-point rounding (sin(pi) is 1.2e-16)."""
+    try:
+        x, y = float(a), float(b)
+    except (TypeError, ValueError):
+        return False
+    return y == 0.0 and x != 0.0 and abs(x) < 1e-9
+
+
+NEAR_ZERO_HINT = (" (exactly 0 was expected; a result this small can be floating-point rounding, for example"
+                  " math.sin(math.pi) is 1.2e-16, so the check may need an absolute tolerance)")
+
+
+def _fail(problem, label, expected_obj):
+    if _from_code(expected_obj):
+        problem = _relation(problem)
+    if NEAR_ZERO_HINT in problem:
+        _state["near_zero"] = True
+    raise AssertionError((label + ": " if label else "") + problem)
+
+
 def _close(a, b, rel, abs_tol, path):
     if isinstance(a, dict) and isinstance(b, dict):
         if set(a) != set(b):
@@ -88,14 +145,15 @@ def _close(a, b, rel, abs_tol, path):
         return None if x == y else f"{path}got {x!r}, expected {y!r}"
     if math.isclose(x, y, rel_tol=rel, abs_tol=abs_tol):
         return None
-    return f"{path}got {x!r}, expected {y!r} (relative tolerance {rel:g}, absolute {abs_tol:g})"
+    hint = NEAR_ZERO_HINT if abs_tol == 0 and _near_zero(x, y) else ""
+    return f"{path}got {x!r}, expected {y!r} (relative tolerance {rel:g}, absolute {abs_tol:g}){hint}"
 
 
 def check_close(actual, expected, rel=1e-6, abs=0.0, label=""):
     """Assert two numbers, sequences or dicts match within a tolerance; the message shows both values."""
     problem = _close(_plain(actual), _plain(expected), rel, abs, "")
     if problem:
-        raise AssertionError((label + ": " if label else "") + problem)
+        _fail(problem, label, expected)
 
 
 def _rounding_only(a, b):
@@ -115,7 +173,7 @@ def check_equal(actual, expected, label=""):
         if _rounding_only(a, b):
             _note(f"compared exactly; the values differ only by floating-point rounding ({_short(a)} vs {_short(b)})")
             return
-        raise AssertionError((label + ": " if label else "") + f"got {_short(a)}, expected {_short(b)}")
+        _fail(f"got {_short(a)}, expected {_short(b)}" + (NEAR_ZERO_HINT if _near_zero(a, b) else ""), label, expected)
 
 
 def _assert_eq(actual, expected, message=None):
@@ -133,7 +191,9 @@ def _assert_eq(actual, expected, message=None):
     if _rounding_only(a, b):
         _note(f"compared with ==; the values differ only by floating-point rounding ({_short(a)} vs {_short(b)})")
         return
-    raise AssertionError(message() if message else f"got {_short(a)}, expected {_short(b)}")
+    if message:
+        raise AssertionError(message())
+    _fail(f"got {_short(a)}, expected {_short(b)}" + (NEAR_ZERO_HINT if _near_zero(a, b) else ""), "", expected)
 
 
 class _AssertRewriter(ast.NodeTransformer):
@@ -161,11 +221,15 @@ def check_true(condition, label=""):
         raise AssertionError(label or "condition was false")
 
 
-def check_raises(exception_types, function, *args, **kwargs):
+def check_raises(exception_types, function=None, *args, **kwargs):
+    """Called with a function, checks at once. Models often write it the pytest way as well:
+    `with check_raises(ValueError):` or even `with check_raises(ValueError, f, x): pass`; both work."""
+    if function is None:
+        return _Raises(exception_types)
     try:
         function(*args, **kwargs)
     except exception_types:
-        return
+        return contextlib.nullcontext()
     except Exception as error:  # a different error is a failure, not a pass
         raise AssertionError(f"raised {type(error).__name__}: {error}, expected {exception_types}") from None
     raise AssertionError(f"did not raise; expected {exception_types}")
@@ -341,7 +405,8 @@ def rc_load(code, tests, files):
         _state["load_error"] = _error_text(error, error.__traceback__)
         return json.dumps({"ok": False, "stage": "code", "error": _state["load_error"], "stdout": out.getvalue()[-1000:]})
     namespace = dict(HELPERS)
-    namespace.update({k: v for k, v in vars(module).items() if not k.startswith("__")})
+    namespace.update({k: _watch(v) if isinstance(v, types.FunctionType) and v.__module__ == SOLUTION else v
+                      for k, v in vars(module).items() if not k.startswith("__")})
     namespace["__name__"] = "tests"
     sys.modules.setdefault("pytest", PYTEST)  # "import pytest" in a test gets the same small shim
     namespace["_rc_assert_eq"] = _assert_eq
@@ -401,7 +466,7 @@ def rc_run_one(name):
     out = io.StringIO()
     start = time.perf_counter()
     status, message, where, line = "pass", "", None, None
-    _state["notes"] = []
+    _state.update(notes=[], returned={}, relation=False, near_zero=False)
     try:
         with contextlib.redirect_stdout(out), contextlib.redirect_stderr(out):
             test()
@@ -417,8 +482,12 @@ def rc_run_one(name):
         message = _error_text(error, error.__traceback__)
         if isinstance(error, TypeError) and where == "test" and "argument" in str(error):
             status = "error"  # the call did not match the function's signature
+    failed = status == "fail"
+    relation, near_zero = failed and _state["relation"], failed and _state["near_zero"]
+    _state["returned"] = {}
     return json.dumps({"name": name, "kind": _kind(name), "status": status, "message": message[:1500],
                        "note": "; ".join(dict.fromkeys(_state["notes"]))[:400],
+                       "relation": relation, "near_zero": near_zero,
                        "where": where, "line": line, "stdout": out.getvalue()[-800:],
                        "ms": round((time.perf_counter() - start) * 1000, 1)})
 
@@ -561,6 +630,7 @@ def rc_run_all(limit=4.0):
     if _state["load_error"]:
         return {"status": "caught", "by": None, "reason": "the changed code did not load"}
     for name in _state["order"]:
+        _state["returned"] = {}
         out = io.StringIO()
         try:
             with _deadline(limit), contextlib.redirect_stdout(out), contextlib.redirect_stderr(out):

@@ -23,6 +23,10 @@
       context.map(f => `--- ${f.path}${f.note ? ' (' + f.note + ')' : ''} ---\n${f.text}`).join('\n');
   }
 
+  // Real run (gemma4:26b, Check my code): code with weights 1/sigma under a request for an
+  // "inverse-variance" mean led to the question "1/sigma or 1/sigma^2?" with the bug as default.
+  const SETTLED = 'Never ask about something the request already settles: a named method or quantity fixes its formula (for example "inverse-variance weighting" means weights 1/sigma^2, "in degrees" means the angle must be converted for math.sin).';
+
   function specText(spec) {
     const lines = [`Write \`${spec.signature}\`.`];
     if (spec.summary) lines.push(spec.summary);
@@ -44,7 +48,7 @@
     system: 'You turn a scientist\'s request into a precise Python function interface. You do not write the implementation. Reply with JSON only.',
     user: [brief(project), contextBlock(context), 'Request:\n' + task,
       'Design one top-level function that does what the request asks. Keep any function name the request gives, and reuse names, column names and units from the project files. If the task is mostly a plot or a file, design a function that returns the figure or table so it can be checked.',
-      'Reply as {"function": "name", "signature": "def name(arg1, arg2, *, option=default) -> type", "summary": "one sentence", "inputs": [{"name": "", "meaning": "", "type": "", "units": ""}], "returns": "what and in which units", "assumptions": ["each choice you made that the request did not state"], "questions": [{"question": "only a choice that would change the result", "why": "how the answer changes the result", "default": "what you will assume if not told", "options": ["the default", "another reasonable choice"]}]}. Ask at most 3 questions, and only when a reasonable scientist could want a different answer; use [] when the request is clear.'].filter(Boolean).join('\n\n'),
+      'Reply as {"function": "name", "signature": "def name(arg1, arg2, *, option=default) -> type", "summary": "one sentence", "inputs": [{"name": "", "meaning": "", "type": "", "units": ""}], "returns": "what and in which units", "assumptions": ["each choice you made that the request did not state"], "questions": [{"question": "only a choice that would change the result", "why": "how the answer changes the result", "default": "what you will assume if not told", "options": ["the default", "another reasonable choice"]}]}. Ask at most 3 questions, and only when a reasonable scientist could want a different answer; use [] when the request is clear.', SETTLED].filter(Boolean).join('\n\n'),
     maxTokens: 2000,
   });
 
@@ -74,13 +78,16 @@
     maxTokens: 6000,
   });
 
-  const judge = ({ task, spec: s, failures }) => ({
+  const judge = ({ task, spec: s, failures, knownCase }) => ({
     system: 'You check whether failing tests expect the right answer. You cannot see the code; judge each test only against the request. Reply with JSON only.',
     user: ['Request:\n' + task, specText(s),
+      knownCase ? 'The scientist\'s own check, which is correct by definition:\n' + knownCase : '',
       'These tests failed when run on someone\'s code:\n' + failures.map(f => `### ${f.name}\n${f.source}\nResult: ${f.message}${f.note ? '\nNote: ' + f.note : ''}`).join('\n\n'),
       'For each test, recompute its expected value yourself from the request, step by step, then decide: is the test\'s expectation what the request asks for?',
+      'The request and the scientist\'s own check outrank any answers to questions listed after the request. If such an answer contradicts them (for example a different formula from the one the request names), do not call a test wrong because of that answer: mark it "unsure" and say what conflicts.',
+      'A test that compares two results of the function with each other (a symmetry, a limit, an invariance) has no expected number: judge whether the relation itself holds for what the request asks, not the numbers it printed.',
       'When the test checks one number, also write your calculation as a single Python expression from the test\'s inputs, for example "(1e6 - 32) * 5 / 9 + 273.15" (math functions such as log, exp, sqrt and pi may be used; do not call the function under test). It will be evaluated exactly, so the arithmetic does not have to be done in your head.',
-      'Reply as {"verdicts": [{"test": "name", "expectation": "right" | "wrong" | "unsure", "work": "your calculation", "expected_python": "expression, or empty", "reason": "one sentence"}]}. Use "unsure" when the request does not settle it.'].join('\n\n'),
+      'Reply as {"verdicts": [{"test": "name", "expectation": "right" | "wrong" | "unsure", "work": "your calculation", "expected_python": "expression, or empty", "reason": "one sentence"}]}. Use "unsure" when the request does not settle it.'].filter(Boolean).join('\n\n'),
     maxTokens: 3000,
   });
 
@@ -91,7 +98,7 @@
         : 'These checks failed:\n' + failures.map(f => `### ${f.name}\n${f.source ? f.source + '\n' : ''}Result: ${f.message}`).join('\n\n'),
       hidden && hidden.length ? 'Checks you cannot see also fail. They are about: ' + hidden.join('; ') + '. Fix the general behaviour; do not guess their inputs.' : '',
       rejected && rejected.length ? 'Earlier fix attempts were rejected because ' + rejected.join('; ') + '. Try a different correction.' : '',
-      'Find the cause and fix it. Keep the function name and signature. Do not special-case these inputs: the code will be re-run on other checks you have not seen. Never round or truncate results to make a check pass: a difference in the 15th or 16th significant digit is floating-point rounding, not a bug, and rounding to a fixed number of decimals destroys small values. Return the complete corrected code in one ```python block.'].filter(Boolean).join('\n\n'),
+      'Find the cause and fix it. Keep the function name and signature. Do not special-case these inputs: the code will be re-run on other checks you have not seen. Never round or truncate results to make a check pass: a difference in the 15th or 16th significant digit is floating-point rounding, not a bug, and rounding to a fixed number of decimals destroys small values. Never snap a result to a value it is close to either (for example `if math.isclose(x, 0, abs_tol=1e-14): return 0.0`): that silently changes genuinely small results. Return the complete corrected code in one ```python block.'].filter(Boolean).join('\n\n'),
     maxTokens: 6000,
   });
 
@@ -116,7 +123,8 @@
     system: 'You describe what a scientist wants a piece of code to do, as a function interface. Reply with JSON only.',
     user: ['Code:\n```python\n' + codeText + '```', description ? 'What the scientist says it should do:\n' + description : '',
       'Pick the main function to test (the one the description is about). Describe what it SHOULD do according to the scientist\'s words; where they are silent, describe the evident intent, not the code\'s quirks.',
-      'Reply as {"function": "name", "signature": "def ... exactly as in the code", "summary": "one sentence", "inputs": [{"name": "", "meaning": "", "type": "", "units": ""}], "returns": "", "assumptions": ["intent you inferred rather than read in the description"], "questions": [{"question": "only a choice that would change the result", "why": "how the answer changes the result", "default": "what you will assume if not told", "options": ["the default", "another reasonable choice"]}]}. Ask at most 3 questions, only about behaviour the description leaves open and that would change a result; use [] otherwise.'].filter(Boolean).join('\n\n'),
+      'Reply as {"function": "name", "signature": "def ... exactly as in the code", "summary": "one sentence", "inputs": [{"name": "", "meaning": "", "type": "", "units": ""}], "returns": "", "assumptions": ["intent you inferred rather than read in the description"], "questions": [{"question": "only a choice that would change the result", "why": "how the answer changes the result", "default": "what you will assume if not told", "options": ["the default", "another reasonable choice"]}]}. Ask at most 3 questions, only about behaviour the description leaves open and that would change a result; use [] otherwise.', SETTLED,
+      'The code may contain exactly the mistake the scientist wants found. Take every default from the description or the standard definition in the field, never from what the code happens to do: where the code disagrees with the description, that is for the tests to catch, not a question.'].filter(Boolean).join('\n\n'),
     maxTokens: 2000,
   });
 

@@ -13,6 +13,10 @@ give plausible wrong numbers, and compares it with the four-step guide.
                        "verification first plus six-perspective review")                 2 calls
   D   Guide pipeline   T's answer -> format check -> run the researcher's check -> send
                        the exact error back, at most 2 fix rounds (guide steps 2-4)      1-3 calls
+  AD  Check kept out   A's answer -> the same loop as D. The check is not in the first
+                       prompt; it is shown only with an error (as in E6 and the guide)   1-3 calls
+                       Added after the first gemma4:26b run; rows for finished units are
+                       filled in from the saved A answers on the next run.
 
 A vs P has identical information, so it isolates the plan review. T vs D isolates running the
 check. Hidden cases (sci_tasks/<id>/hidden.json) only score; they are never shown to the model.
@@ -42,7 +46,7 @@ RESULTS = ROOT / "results"
 TEMPERATURE = 0.7            # same realistic chat setting as E1-E9
 DEFAULT_MODEL = "qwen2.5-coder:7b"
 SEEDS = [0, 1, 2, 3, 4]      # E8: one run is not enough to rank workflows
-WORKFLOWS = ["A", "P", "T", "TP", "D"]
+WORKFLOWS = ["A", "P", "T", "TP", "D", "AD"]
 MAX_ROUNDS = 2
 MAX_TOKENS = 8000            # per call; non-thinking models stop long before this
 FORMAT = ("Write the complete Python function, including its imports. "
@@ -245,21 +249,45 @@ def trap_mentions(task, review_text):
 
 
 # ---------------------------------------------------------------- one unit = (task, seed)
+def make_row(model, task, seed, workflow, code, calls, **extra):
+    cases = grade(task, code)
+    return dict(
+        exp="E10", model=model, task_id=task["id"], seed=seed, workflow=workflow,
+        settings=dict(temperature=TEMPERATURE, max_tokens=MAX_TOKENS,
+                      ollama_think=os.environ.get("OLLAMA_THINK", "")),
+        passed=all(c["ok"] for c in cases), cases_passed=sum(c["ok"] for c in cases), n_cases=len(cases),
+        failed=[c["name"] for c in cases if not c["ok"]],
+        failure_details=[f"{c['name']}: {c['detail']}" for c in cases if not c["ok"]][:4],
+        check_passed=run_check(task, code) == "", code=code, n_calls=len(calls),
+        in_tokens=sum(c["in_tokens"] for c in calls), out_tokens=sum(c["out_tokens"] for c in calls),
+        seconds=round(sum(c["seconds"] for c in calls), 2), **extra)
+
+
+def feedback_row(model, task, seed, workflow, draft_row):
+    """Guide steps 2-4 starting from an earlier answer: format check, run the researcher's check,
+    send the exact error back, at most MAX_ROUNDS fixes. The draft's own call counts toward the cost."""
+    code, extra, history = draft_row["code"], [], []
+    for rnd in range(MAX_ROUNDS + 1):
+        problem, why = format_check(code, func=task["func"]), "format"
+        if not problem:
+            problem, why = run_check(task, code), "check"
+        history.append({"why": why, "problem": problem})
+        if not problem or rnd == MAX_ROUNDS:
+            break
+        extra.append(ask(model, task, "fix", fix_prompt(task, code, problem, why), seed))
+        code = extract_code(extra[-1]["text"])
+    draft_calls = [{"in_tokens": draft_row["in_tokens"], "out_tokens": draft_row["out_tokens"],
+                    "seconds": draft_row["seconds"]}]
+    return make_row(model, task, seed, workflow, code, draft_calls + extra, rounds=len(extra), checks=history,
+                    draft_check_passed=not history[0]["problem"],
+                    format_flagged=any(h["why"] == "format" and h["problem"] for h in history))
+
+
 def unit(model, task, seed):
     rows = []
 
     def record(workflow, code, calls, **extra):
-        cases = grade(task, code)
-        rows.append(dict(
-            exp="E10", model=model, task_id=task["id"], seed=seed, workflow=workflow,
-            settings=dict(temperature=TEMPERATURE, max_tokens=MAX_TOKENS,
-                          ollama_think=os.environ.get("OLLAMA_THINK", "")),
-            passed=all(c["ok"] for c in cases), cases_passed=sum(c["ok"] for c in cases), n_cases=len(cases),
-            failed=[c["name"] for c in cases if not c["ok"]],
-            failure_details=[f"{c['name']}: {c['detail']}" for c in cases if not c["ok"]][:4],
-            check_passed=run_check(task, code) == "", code=code, n_calls=len(calls),
-            in_tokens=sum(c["in_tokens"] for c in calls), out_tokens=sum(c["out_tokens"] for c in calls),
-            seconds=round(sum(c["seconds"] for c in calls), 2), **extra))
+        rows.append(make_row(model, task, seed, workflow, code, calls, **extra))
         return rows[-1]
 
     for workflow, with_check in (("A", False), ("T", True)):
@@ -272,22 +300,10 @@ def unit(model, task, seed):
         record(workflow, extract_code(c["text"]), [r, c], review=r["text"],
                review_parsed=parse_review(r["text"]) is not None, trap_mentions=trap_mentions(task, r["text"]))
 
-    # D starts from T's answer (same prompt, same seed): only what happens after the draft differs.
-    t_row = next(r for r in rows if r["workflow"] == "T")
-    code, extra, history = t_row["code"], [], []
-    for rnd in range(MAX_ROUNDS + 1):
-        problem, why = format_check(code, func=task["func"]), "format"
-        if not problem:
-            problem, why = run_check(task, code), "check"
-        history.append({"why": why, "problem": problem})
-        if not problem or rnd == MAX_ROUNDS:
-            break
-        extra.append(ask(model, task, "fix", fix_prompt(task, code, problem, why), seed))
-        code = extract_code(extra[-1]["text"])
-    t_calls = [{"in_tokens": t_row["in_tokens"], "out_tokens": t_row["out_tokens"], "seconds": t_row["seconds"]}]
-    record("D", code, t_calls + extra, rounds=len(extra), checks=history,
-           draft_check_passed=not history[0]["problem"], format_flagged=any(h["why"] == "format" and h["problem"]
-                                                                            for h in history))
+    # D starts from T's answer and AD from A's (same prompt, same seed): only what happens after
+    # the draft differs.
+    rows.append(feedback_row(model, task, seed, "D", next(r for r in rows if r["workflow"] == "T")))
+    rows.append(feedback_row(model, task, seed, "AD", next(r for r in rows if r["workflow"] == "A")))
     return rows
 
 
@@ -318,7 +334,26 @@ def run(model, seeds, task_ids, workers, results_dir):
             if res:
                 print(f"[{i}/{len(todo)}] {res[0]['task_id']} seed={res[0]['seed']} "
                       + " ".join(f"{r['workflow']}={'P' if r['passed'] else 'F'}" for r in res), flush=True)
+    backfill_ad(model, out, task_ids, seeds)
     return out
+
+
+def backfill_ad(model, out, task_ids, seeds):
+    """Units run before AD existed: add AD from their saved A answer. Only failing checks cost calls."""
+    rows = [json.loads(l) for l in out.open()]
+    have = {(r["task_id"], r["seed"], r["workflow"]) for r in rows}
+    drafts = [r for r in rows if r["workflow"] == "A" and r["task_id"] in task_ids and r["seed"] in seeds
+              and (r["task_id"], r["seed"], "AD") not in have]
+    if not drafts:
+        return
+    print(f"Adding AD to {len(drafts)} earlier units from their saved A answers", flush=True)
+    with out.open("a") as f:
+        for r in drafts:
+            row = feedback_row(model, TASKS[r["task_id"]], r["seed"], "AD", r)
+            f.write(json.dumps(row) + "\n")
+            f.flush()
+            print(f"  {r['task_id']} seed={r['seed']} AD={'P' if row['passed'] else 'F'} "
+                  f"(fix rounds: {row['rounds']})", flush=True)
 
 
 # ---------------------------------------------------------------- analysis
@@ -369,7 +404,8 @@ def analyse(model, results_dir):
         summary["by_task"][t] = cells
         print(f"  {t:20s} " + "  ".join(f"{w}={v}" for w, v in cells.items()))
     print("\nPaired comparisons (same task and seed; exact McNemar):")
-    for a, b in (("A", "P"), ("A", "T"), ("T", "TP"), ("T", "D"), ("P", "D"), ("A", "D")):
+    for a, b in (("A", "P"), ("A", "T"), ("T", "TP"), ("T", "D"), ("P", "D"), ("A", "D"),
+                 ("A", "AD"), ("T", "AD"), ("D", "AD")):
         s = paired(rows, a, b)
         summary["tests"][f"{b} vs {a}"] = s
         print(f"  {b:>2} vs {a:<2} {s['rate_b']:.0%} vs {s['rate_a']:.0%}  "

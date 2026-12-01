@@ -103,17 +103,67 @@ The other failures (one each in A, P and TP) were slips that stop the code from 
 
 **What changed on the website.** The step 1 prompt no longer includes the researcher's check; the check is run in step 3, and the fix prompt shows it together with the error. Guide step 3 now says to keep the check out of the first prompt and to cover more than one scale.
 
-**Next run: hypothesis stated before running (30 November 2026).** The T finding above was exploratory. On a second model, with the same tasks, seeds and settings, we expect:
+**Hypothesis for the second model, stated before it ran (30 November 2026).** The T finding above was exploratory. On a second model, with the same tasks, seeds and settings, we expect:
 
 - on `fit_decay`, T and D pass fewer runs than A and AD;
 - the misses come from fixed starting values that suit the stated check.
 
 If the second model shows no such difference, the website change to the step 1 prompt still matches the guide and E6, but this experiment would no longer support it. Then we report that.
 
-    cd experiments/src
-    python e10.py --model <second model> --seeds 0 1 2 3 4 5 6 7 8 9
-    python e10.py --analyse --model <second model>
+### Results: Gemma 4 E4B (second model)
+
+Run with the same settings: thinking off, temperature 0.7, 10 seeds × 3 tasks. Before this run, the check is run with the answer loaded as a module, as in grading (PR #9). That change alters none of the Gemma 4 26B outcomes. It mattered here, because 123 of the 180 E4B answers end with an `if __name__ == "__main__":` demo. The log and summary are `experiments/results/E10__gemma4-e4b.jsonl` and `summary_E10__gemma4-e4b.json`.
+
+| | All hidden cases pass | Hidden cases passed | Passes own check | Calls | Tokens |
+|---|---|---|---|---|---|
+| A plain | 60% (18/30) | 89% | 93% | 1.0 | 1667 |
+| P plan review | 47% (14/30) | 81% | 73% | 2.0 | 4988 |
+| T check in prompt | 43% (13/30) | 85% | 93% | 1.0 | 1435 |
+| TP check + review | 50% (15/30) | 94% | 93% | 2.0 | 5137 |
+| D T + run check | 47% (14/30) | 89% | 100% | 1.07 | 1641 |
+| AD A + run check | **63% (19/30)** | 93% | 100% | 1.1 | 2013 |
+
+By task (runs passed of 10):
+
+| Task | A | P | T | TP | D | AD |
+|---|---|---|---|---|---|---|
+| `integrate` | 2 | 4 | 0 | 1 | 0 | 2 |
+| `fit_decay` | 6 | 6 | 4 | 5 | 5 | 7 |
+| `clean_temperatures` | 10 | 4 | 9 | 9 | 9 | 10 |
+
+The smaller model leaves room to see differences on all three tasks. On `integrate` the misses were minutes not converted and duplicate timestamps not rejected.
+
+**Decision rule.** P vs A was 47% vs 60% (P alone 6, A alone 10, p = 0.45), so the first condition fails again. TP vs T was 50% vs 43%, so TP is not worse than T. The plan review stays optional and labelled experimental.
+
+**The pre-stated hypothesis.**
+
+- *On `fit_decay`, T and D pass fewer runs than A and AD.* Supported in direction, not significant on its own: T 4 and D 5, against A 6 and AD 7 (AD alone 4, T alone 1, p = 0.38).
+- *The misses come from fixed starting values.* Supported. Four of ten T answers set the starting τ to 1.0 with no estimate from the data, and all four failed. No A or AD answer did that (4/10 vs 0/10, Fisher p = 0.09).
+
+**Other observations (exploratory).**
+
+- **Plan review on `clean_temperatures`.** It hurt there: P passed 4 of 10 runs against A's 10 of 10 (A alone 6, P alone 0, p = 0.03), mostly by mishandling duplicate rows.
+- **Plan review on `integrate`.** It helped with minute conversion: minute cases failed in 1–2 P and TP runs, against 5 for A and 7 for T. It hurt with duplicate timestamps instead.
+- **Overall.** AD was again the best workflow and T the worst (AD alone 7, T alone 1, p = 0.07).
+- **Valid JSON.** 57% of the reviews were valid JSON.
+
+### Across both models
+
+| | Gemma 4 26B | Gemma 4 E4B |
+|---|---|---|
+| P vs A (decision rule) | 97% vs 97% | 47% vs 60% |
+| T vs A | 83% vs 97% | 43% vs 60% |
+| AD vs T | 100% vs 83% | 63% vs 43% |
+| T answers with a fixed starting τ on `fit_decay` | 5/10 (all failed) | 4/10 (all failed) |
+| A or AD answers with a fixed starting τ | 0/20 | 0/20 |
+| Reviews with valid JSON | 62% | 57% |
+
+**Conclusions.**
+
+- **Plan review.** It did not beat the plain prompt on either model, and it cost about three to four times the tokens. It stays optional and labelled experimental.
+- **Where the check goes.** Stating the researcher's check in the prompt did worse than leaving it out on both models. Running it after a plain prompt (AD) did best on both. These comparisons were planned only after the first run, so we pool them only as supporting evidence: T alone 1 vs A alone 10 (p = 0.01); AD alone 12 vs T alone 1 (p = 0.003).
+- **The mechanism.** It replicated as stated: 9 of 20 T answers fixed the starting τ, against 0 of 40 A and AD answers.
 
 ## Limits
 
-Benchmark tasks are short and well specified, while lab code is longer and rarely has tests. E10's three tasks are a pilot, so report its results by task and by run. Only two models were tested in E1–E9, and the large one used low reasoning effort. The researcher pilot with 4–6 volunteers in the proposal has not been run.
+Benchmark tasks are short and well specified, while lab code is longer and rarely has tests. E10's three tasks are a pilot, so report its results by task and by run. E1–E9 tested two models, and the large one used low reasoning effort. E10 tested two models from one family (Gemma 4), run locally with thinking off; a model from another family could behave differently. The researcher pilot with 4–6 volunteers in the proposal has not been run.

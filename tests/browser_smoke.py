@@ -1,4 +1,4 @@
-"""Run the static site in Chromium. Provider responses are deterministic fixtures."""
+"""The Manual tab (the copy-paste workbench) in Chromium. Provider responses are deterministic fixtures."""
 import functools
 import json
 import os
@@ -53,7 +53,7 @@ def exercise(browser, origin):
         route.fulfill(json={"choices": [{"message": {"content": json.dumps(value)}}]}, headers=headers)
 
     page.route(ENDPOINT, respond)
-    page.goto(origin)
+    page.goto(origin + "/#manual")
     expect(page.locator("#project-status")).to_contain_text("Worked example")
     expect(page.locator("#ai-review-result")).to_contain_text("written in advance")
     assert not calls
@@ -78,13 +78,14 @@ def exercise(browser, origin):
     page.get_by_role("button", name="Result: Fixed step gave 3 V·s").click()
     expect(page.locator("#fix-prompt")).to_have_value(re.compile(r"My check failed:\n  AssertionError: .*returned 3\.0, expected 7\.0"))
     assert not calls
-    page.locator("#ai-settings summary").click()
+    page.locator("#t-api").click()
     page.locator("#ai-provider").select_option("anthropic")
     expect(page.locator("#ai-model")).to_have_value("claude-sonnet-5-5")
     page.locator("#ai-provider").select_option("custom")
     page.locator("#ai-endpoint").fill("https://lab.example/v1")
     page.locator("#ai-model").fill("lab-fixture")
     page.locator("#ai-key").fill(TOKEN)
+    page.locator("#t-manual").click()
     page.locator("#brainstorm > summary").click()
     page.locator("#ai-verify").check()
     page.locator("#run-review").click()
@@ -109,7 +110,7 @@ def exercise(browser, origin):
     page.set_viewport_size({"width": 390, "height": 844})
     assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
     other = context.new_page()
-    other.goto(origin)
+    other.goto(origin + "/#manual")
     other.on("dialog", lambda dialog: dialog.accept())
     other.locator("#delete-project").click()
     expect(other.locator("#project-status")).to_have_text("Project deleted.")
@@ -130,7 +131,7 @@ def check_policy(browser, url):
     page = browser.new_page()
     page.goto(url)
     expect(page.locator("#project-status")).to_contain_text("Worked example")
-    expect(page.locator("header.top")).to_have_css("position", "sticky")
+    expect(page.locator(".app-top")).to_have_css("position", "sticky")
     policy = page.locator('meta[http-equiv="Content-Security-Policy"]').get_attribute("content")
     assert "script-src 'self'" in [directive.strip() for directive in policy.split(";")]
     # A harmless inline style is disallowed by the same policy that protects API settings.
@@ -170,11 +171,11 @@ def check_official_provider(browser, origin, provider, endpoint):
         route.fulfill(json=reply, headers=headers)
 
     page.route(endpoint, respond)
-    page.goto(origin)
-    page.locator("#ai-settings summary").click()
+    page.goto(origin + "/#api")
     page.locator("#ai-provider").select_option(provider)
     page_model = page.locator("#ai-model").input_value()
     page.locator("#ai-key").fill(TOKEN)
+    page.locator("#t-manual").click()
     page.locator("#brainstorm > summary").click()
     page.locator("#ai-verify").uncheck()
     page.locator("#run-review").click()

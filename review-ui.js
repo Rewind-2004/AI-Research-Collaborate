@@ -33,14 +33,20 @@
     const provider = get('ai-provider');
     function configure() {
       get('ai-key').value = '';
-      get('endpoint-field').hidden = provider.value !== 'custom';
-      get('ai-model').value = { openai: 'gpt-4.1-mini', anthropic: 'claude-sonnet-5-5', custom: '' }[provider.value];
+      const choice = provider.value;
+      get('endpoint-field').hidden = !['custom', 'ollama'].includes(choice);
+      get('ai-endpoint').value = choice === 'ollama' ? 'http://localhost:11434' : (choice === 'custom' ? get('ai-endpoint').value.replace(/^http:\/\/localhost:11434$/, '') : '');
+      const presets = globalThis.CompassLLM ? globalThis.CompassLLM.presets : {};
+      get('ai-model').value = presets[choice] ? presets[choice].model : '';
       showDestination();
     }
     function showDestination() {
       let destination;
-      try { destination = api.endpoint(provider.value, get('ai-endpoint').value); }
-      catch (error) { destination = error.message; }
+      try {
+        destination = globalThis.CompassLLM
+          ? globalThis.CompassLLM.target({ provider: provider.value, endpoint: get('ai-endpoint').value }).url
+          : api.endpoint(provider.value, get('ai-endpoint').value);
+      } catch (error) { destination = error.message; }
       get('ai-destination').textContent = destination;
     }
     provider.onchange = configure;
@@ -119,9 +125,9 @@
       const config = { provider: provider.value, endpoint: get('ai-endpoint').value.trim(), key: get('ai-key').value.trim(), model: get('ai-model').value.trim() };
       try {
         api.endpoint(config.provider, config.endpoint);
-        if (!config.key || !config.model) throw new Error('Enter your API key and the model ID in API settings.');
+        if ((api.needsKey(config.provider) && !config.key) || !config.model) throw new Error('Enter your API key and the model ID in the API tab.');
       } catch (error) {
-        get('ai-settings').open = true;
+        if (globalThis.CompassApp) globalThis.CompassApp.showTab('api');
         status(kind).textContent = error.message;
         get(!config.endpoint && config.provider === 'custom' ? 'ai-endpoint' : !config.model ? 'ai-model' : 'ai-key').focus();
         return;

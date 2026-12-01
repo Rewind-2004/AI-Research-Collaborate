@@ -5,7 +5,9 @@
   const official = {
     openai: 'https://api.openai.com/v1/chat/completions',
     anthropic: 'https://api.anthropic.com/v1/messages',
+    gemini: 'https://generativelanguage.googleapis.com/v1beta/openai/chat/completions',
   };
+  const needsKey = provider => Object.hasOwn(official, provider);
   const reviewShape = {
     lenses: [{ id: 'one of the six IDs', status: 'blind spot | watch | covered', evidence: 'basis in the brief, or precisely what is missing', check: 'specific independent check or question' }],
     actions: ['highest priority action first'],
@@ -15,7 +17,8 @@
 
   function endpoint(provider, input) {
     if (Object.hasOwn(official, provider)) return official[provider];
-    if (provider !== 'custom') throw new Error('Select an API provider.');
+    if (provider === 'ollama') input = String(input || 'http://localhost:11434').replace(/\/api(\/.*)?$/, '');
+    else if (provider !== 'custom') throw new Error('Select an API provider.');
     let url;
     try { url = new URL(input); } catch { throw new Error('Enter a complete custom API URL.'); }
     const local = ['localhost', '127.0.0.1', '[::1]'].includes(url.hostname);
@@ -68,7 +71,7 @@
 
   async function request(config, kind, context, { draft, signal, fetchImpl = fetch } = {}) {
     const url = endpoint(config.provider, config.endpoint);
-    if (!config.model.trim() || !config.key.trim()) throw new Error('Enter a model ID and an API key in API settings.');
+    if (!config.model.trim() || (needsKey(config.provider) && !config.key.trim())) throw new Error('Enter a model ID and an API key in the API tab.');
     const anthropic = config.provider === 'anthropic';
     const system = instructions(kind, Boolean(draft));
     const user = JSON.stringify(draft ? { context, draft } : { context });
@@ -78,7 +81,7 @@
       Object.assign(headers, { 'x-api-key': config.key, 'anthropic-version': '2023-06-01', 'anthropic-dangerous-direct-browser-access': 'true' });
       body = { model: config.model, max_tokens: 4000, system, messages: [{ role: 'user', content: user }] };
     } else {
-      headers.Authorization = 'Bearer ' + config.key;
+      if (config.key) headers.Authorization = 'Bearer ' + config.key;
       body = { model: config.model, messages: [{ role: 'system', content: system }, { role: 'user', content: user }] };
     }
     let response;
@@ -96,7 +99,7 @@
     const raw = anthropic ? result.content?.filter(block => block.type === 'text').map(block => block.text).join('') : result.choices?.[0]?.message?.content;
     return parseReply(raw, kind);
   }
-  const api = { endpoint, request, parseReply };
+  const api = { endpoint, request, parseReply, needsKey };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else globalThis.CompassAI = api;
 })();

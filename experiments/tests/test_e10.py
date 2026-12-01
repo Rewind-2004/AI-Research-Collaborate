@@ -54,6 +54,13 @@ class Grading(unittest.TestCase):
         self.assertTrue(cases and not any(c["ok"] for c in cases))
         self.assertIn("did not run", cases[0]["detail"])
 
+    def test_a_main_demo_in_the_answer_does_not_fail_the_check(self):
+        # Seen with gemma4:e4b: correct functions followed by a demo that fails when run as a script.
+        task = TASKS["fit_decay"]
+        code = e10.source(task, "reference") + '\nif __name__ == "__main__":\n    raise SystemExit("demo")\n'
+        self.assertTrue(all(c["ok"] for c in e10.grade(task, code)))
+        self.assertEqual(e10.run_check(task, code), "")
+
     def test_the_check_reports_the_exact_assertion_message(self):
         msg = e10.run_check(self.task, e10.source(self.task, "naive"))
         self.assertIn("returned 3.0, expected 7.0", msg)

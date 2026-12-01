@@ -441,7 +441,7 @@
       const list = value.verdicts.filter(v => v && v.test);
       let settled = 0;
       try { settled = await settleByPython(run.runner, list, failures); } catch { /* the model's verdict stands */ }
-      for (const v of list) verdicts[v.test] = { ...v, nearZero: Boolean(failures.find(f => f.name === v.test)?.near_zero) };
+      for (const v of list) verdicts[v.test] = { ...v, nearZero: Boolean(failures.find(f => f.name === v.test)?.near_zero), codeAt: code };
       return settled;
     };
 
@@ -483,14 +483,25 @@
 
       // Decide which failures point at the code.
       let fixable = loadError ? [] : failing.filter(r => kindOf(r.name) === 'known' || r.status === 'timeout');
-      // A test is judged once, and again if it now fails only by a tiny number where it expects 0
-      // (after a fix, that is often rounding, and the fixer must not be asked to "repair" it).
-      const toJudge = loadError ? [] : failing.filter(r => !fixable.includes(r) && (!(r.name in verdicts) || (r.near_zero && !verdicts[r.name].nearZero)));
+      // A test is judged once, and again (once) when:
+      // - it now fails only by a tiny number where it expects 0 (after a fix, that is often
+      //   rounding, and the fixer must not be asked to "repair" it);
+      // - it compares two results of the code and still fails after the code was changed. A
+      //   relation has no number Python can recompute, and on the first look the code was wrong
+      //   anyway (real run: a gravity-scaling test with the ratio upside down, judged "right"
+      //   before the fix, was left failing on correct code).
+      const stale = r => r.relation && verdicts[r.name].codeAt !== code && !verdicts[r.name].again;
+      const toJudge = loadError ? [] : failing.filter(r => !fixable.includes(r) && (!(r.name in verdicts) || (r.near_zero && !verdicts[r.name].nearZero) || stale(r)));
       if (toJudge.length && depth.judge) {
         const sources = testSources(tests);
+        const passing = out.results.filter(r => r.status === 'pass').length;
+        const again = new Set(toJudge.filter(r => r.name in verdicts).map(r => r.name));
         await run.step('Check the failing tests', async event => {
           const settled = await judgeTests(event, toJudge.map(r => ({ name: r.name, source: sources[r.name], message: r.message, relation: r.relation, near_zero: r.near_zero,
-            note: [code === state.code && state.twin && state.twin.has(r.name) ? 'Two versions of the code, written separately from the request, both gave exactly this result.' : '', failureNote(r)].filter(Boolean).join(' ') })));
+            note: [code === state.code && state.twin && state.twin.has(r.name) ? 'Two versions of the code, written separately from the request, both gave exactly this result.' : '', failureNote(r),
+              again.has(r.name) && r.relation ? `This test was judged before the code was fixed (verdict: "${verdicts[r.name].reason || verdicts[r.name].expectation}"). The fixed code now passes ${passing} of ${out.results.length} checks, but this relation still fails with the values above. Work out the relation again from the request, with these numbers: is it stated the right way round?` : '',
+            ].filter(Boolean).join(' ') })));
+          for (const name of again) if (verdicts[name]) verdicts[name].again = true;
           const wrong = toJudge.filter(r => verdicts[r.name]?.expectation === 'wrong');
           for (const r of wrong) removed.push({ name: r.name, kind: kindOf(r.name), reason: 'The test expected the wrong value: ' + (verdicts[r.name].reason || ''), work: verdicts[r.name].work, source: sources[r.name], wrong: true });
           if (wrong.length) {

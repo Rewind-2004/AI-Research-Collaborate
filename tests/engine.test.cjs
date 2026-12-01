@@ -627,3 +627,38 @@ test('when the checker\'s own formula gives the code\'s tiny number, Python rule
   assert.equal(model.seen.filter(s => s.step === 'fix').length, 1);
   assert.equal(result.status, 'passed');
 });
+
+test('a relation test that still fails once the code is fixed is judged again, with the new numbers', async () => {
+  // From a real run: range is proportional to 1/g, but the test scales by g_alt/g_std (upside down).
+  const gravity = 'def test_property_gravity_scaling():\n    r_earth = rng(15, 30, g=9.81)\n    r_moon = rng(15, 30, g=1.62)\n    check_close(r_earth * (1.62 / 9.81), r_moon, rel=1e-10)';
+  const model = scriptedModel({
+    spec: [RANGE_SPEC], code: [fence(RANGE_BUG)],
+    tests: [fence(RANGE_KNOWN + '\n\n' + gravity)],
+    judge: [JSON.stringify({ verdicts: [{ test: 'test_property_gravity_scaling', expectation: 'right', work: 'R is proportional to 1/g', reason: 'range scales inversely with gravity' }] }),
+      JSON.stringify({ verdicts: [{ test: 'test_property_gravity_scaling', expectation: 'wrong', work: 'R_moon = R_earth * 9.81 / 1.62', reason: 'the ratio is upside down' }] })],
+    fix: [fence(RANGE_RIGHT)],
+    review: [JSON.stringify({ findings: [] })],
+  });
+  const result = await Pipeline.writeCode({ task: 'Projectile range on flat ground; the angle is in degrees.', depth: 'standard' }, { config: {}, llm: model, runner: nodeRunner() });
+  const judges = model.seen.filter(s => s.step === 'judge');
+  assert.equal(judges.length, 2);
+  assert.match(judges[1].user, /judged before the code was fixed \(verdict: "range scales inversely with gravity"\)/);
+  assert.match(judges[1].user, /now passes 1 of 2 checks/);
+  assert.equal(model.seen.filter(s => s.step === 'fix').length, 1, 'the wrong relation is not handed to the fixer');
+  assert.deepEqual(result.removed.map(r => r.name), ['test_property_gravity_scaling']);
+  assert.equal(result.status, 'passed');
+});
+
+test('a relation test is judged again only once, even if it keeps failing', async () => {
+  const gravity = 'def test_property_gravity_scaling():\n    r_earth = rng(15, 30, g=9.81)\n    r_moon = rng(15, 30, g=1.62)\n    check_close(r_earth * (1.62 / 9.81), r_moon, rel=1e-10)';
+  const right = v => JSON.stringify({ verdicts: [{ test: 'test_property_gravity_scaling', expectation: 'right', work: '', reason: v }] });
+  const model = scriptedModel({
+    spec: [RANGE_SPEC], code: [fence(RANGE_BUG)], tests: [fence(RANGE_KNOWN + '\n\n' + gravity)],
+    judge: [right('first look'), right('second look')],
+    fix: [fence(RANGE_RIGHT), fence(RANGE_RIGHT.replace('return', 'r =') + '\n    return r')],
+    review: [JSON.stringify({ findings: [] })],
+  });
+  const result = await Pipeline.writeCode({ task: 'Projectile range on flat ground; the angle is in degrees.', depth: 'standard' }, { config: {}, llm: model, runner: nodeRunner() });
+  assert.equal(model.seen.filter(s => s.step === 'judge').length, 2);
+  assert.equal(result.status, 'attention', 'a relation the checker still calls right stays as a failure for you to look at');
+});

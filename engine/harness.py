@@ -221,11 +221,15 @@ def check_true(condition, label=""):
         raise AssertionError(label or "condition was false")
 
 
-def check_raises(exception_types, function, *args, **kwargs):
+def check_raises(exception_types, function=None, *args, **kwargs):
+    """Called with a function, checks at once. Models often write it the pytest way as well:
+    `with check_raises(ValueError):` or even `with check_raises(ValueError, f, x): pass`; both work."""
+    if function is None:
+        return _Raises(exception_types)
     try:
         function(*args, **kwargs)
     except exception_types:
-        return
+        return contextlib.nullcontext()
     except Exception as error:  # a different error is a failure, not a pass
         raise AssertionError(f"raised {type(error).__name__}: {error}, expected {exception_types}") from None
     raise AssertionError(f"did not raise; expected {exception_types}")

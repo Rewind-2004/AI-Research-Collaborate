@@ -599,3 +599,31 @@ test('the planner does not ask what the request settles, and does not take defau
   assert.match(P.fix({ task: 't', spec, codeText: WM_BUG, failures: [], loadError: '', rejected: [], hidden: [] }).user, /Never snap a result to a value it is close to/);
   assert.doesNotMatch(P.judge({ task: 't', spec, failures: [] }).user, /own check, which is correct/, 'no known case, no known-case line');
 });
+
+test('check_raises also works the pytest way, as a context manager', async () => {
+  const out = await nodeRunner().suite({ code: 'def f(x):\n    if x < 0:\n        raise ValueError("negative")\n    return x', files: {}, tests: [
+    'def test_edge_with_call():\n    with check_raises(ValueError, f, -1):\n        pass',
+    'def test_edge_with_block():\n    with check_raises(ValueError):\n        f(-1)',
+    'def test_edge_with_block_no_error():\n    with check_raises(ValueError):\n        f(1)',
+    'def test_edge_call_no_error():\n    check_raises(ValueError, f, 1)',
+  ].join('\n\n') });
+  const by = Object.fromEntries(out.results.map(r => [r.name, r.status]));
+  assert.deepEqual(by, { test_edge_with_call: 'pass', test_edge_with_block: 'pass', test_edge_with_block_no_error: 'fail', test_edge_call_no_error: 'fail' });
+});
+
+test('when the checker\'s own formula gives the code\'s tiny number, Python rules that exact 0 was too strict', async () => {
+  const formula = '(20**2 * math.sin(math.radians(2 * 90))) / 9.81';
+  const model = scriptedModel({
+    spec: [RANGE_SPEC], code: [fence(RANGE_BUG)],
+    tests: [fence(RANGE_KNOWN + '\n\ndef test_hand_vertical():\n    check_equal(rng(20, 90), 0.0)')],
+    judge: [JSON.stringify({ verdicts: [{ test: 'test_hand_vertical', expectation: 'right', work: 'sin(180 deg) = 0', expected_python: formula, reason: 'a vertical launch lands where it started' }] }),
+      JSON.stringify({ verdicts: [{ test: 'test_hand_vertical', expectation: 'right', work: 'the tiny value is a precision error', expected_python: formula, reason: '0 is right; 5e-15 is floating-point error' }] })],
+    fix: [fence(RANGE_RIGHT)],
+    review: [JSON.stringify({ findings: [] })],
+  });
+  const result = await Pipeline.writeCode({ task: 'Projectile range on flat ground; the angle is in degrees.', depth: 'standard' }, { config: {}, llm: model, runner: nodeRunner() });
+  assert.deepEqual(result.removed.map(r => r.name), ['test_hand_vertical']);
+  assert.match(result.removed[0].reason, /same tiny number the code returned/);
+  assert.equal(model.seen.filter(s => s.step === 'fix').length, 1);
+  assert.equal(result.status, 'passed');
+});

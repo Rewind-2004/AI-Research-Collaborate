@@ -183,7 +183,14 @@
       const show = Number(value.toPrecision(12));
       x.v.computed = value;
       x.v.work = [x.v.work, `Python: ${x.expr} = ${show}`].filter(Boolean).join('\n');
-      if (near(value, got, x.nums) && !near(value, expected, x.nums)) {
+      // Expected exactly 0, got a tiny number: near() cannot tell the two apart, but if the checker's
+      // own formula gives the code's tiny number (relatively), exact 0 is not reachable in floating point.
+      // (Real run: the checker answered "right" while writing that 3.12e-14 was a precision error.)
+      if (x.f.near_zero && expected === 0 && got !== 0 && Math.abs(value - got) <= 1e-9 * Math.abs(got)) {
+        if (x.v.expectation !== 'wrong') settled += 1;
+        x.v.expectation = 'wrong';
+        x.v.reason = `Evaluated exactly, the checker's own formula gives ${show}, the same tiny number the code returned: floating-point arithmetic does not reach exactly 0 here, so demanding exactly 0 is the test's mistake.`;
+      } else if (near(value, got, x.nums) && !near(value, expected, x.nums)) {
         if (x.v.expectation !== 'wrong') settled += 1;
         x.v.expectation = 'wrong';
         x.v.reason = `Evaluated exactly, the checker's own calculation gives ${show}: the code's ${got}, not the test's ${expected}.`;

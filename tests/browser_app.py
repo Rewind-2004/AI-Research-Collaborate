@@ -125,7 +125,8 @@ def run(browser, origin):
 
     # Write code: the whole loop, with real Python in the page.
     page.locator("#t-assistant").click()
-    page.locator('input[name="mode"][value="write"]').check(force=True)
+    page.locator(".modes label", has_text="Write code").click()
+    expect(page.locator('input[name="mode"][value="write"]')).to_be_checked()
     expect(page.locator("#project-chip")).to_contain_text("your project files (2)")
     page.locator("#q-task").fill("Integrate voltage readings with times in milliseconds, using to_seconds from units.py.")
     page.locator("#q-known").fill("Readings (0 ms, 0 V), (1000 ms, 2 V), (4000 ms, 2 V) give 7 V*s.")
@@ -145,7 +146,8 @@ def run(browser, origin):
     assert "def integrate_ms" in download.value.path().read_text()
 
     # Explore an idea: links come from the search; an invented reference is removed.
-    page.locator('input[name="mode"][value="idea"]').check(force=True)
+    page.locator(".modes label", has_text="Explore an idea").click()
+    expect(page.locator('input[name="mode"][value="idea"]')).to_be_checked()
     page.locator("#q-task").fill("Measure sub-second half-lives with a small teaching-lab detector.")
     page.locator("#run").click()
     expect(page.locator(".rating-value").nth(2)).to_have_text("good starting project", timeout=30000)

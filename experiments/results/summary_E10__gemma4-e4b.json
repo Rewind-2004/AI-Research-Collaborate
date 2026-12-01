@@ -1,0 +1,213 @@
+{
+ "model": "gemma4:e4b",
+ "units": 30,
+ "workflows": {
+  "A": {
+   "n": 30,
+   "pass_rate": 0.6,
+   "case_rate": 0.8928571428571429,
+   "check_rate": 0.9333333333333333,
+   "calls": 1.0,
+   "tokens": 1667.2,
+   "seconds": 25.291999999999998
+  },
+  "P": {
+   "n": 30,
+   "pass_rate": 0.4666666666666667,
+   "case_rate": 0.8071428571428572,
+   "check_rate": 0.7333333333333333,
+   "calls": 2.0,
+   "tokens": 4987.7,
+   "seconds": 57.56433333333334
+  },
+  "T": {
+   "n": 30,
+   "pass_rate": 0.43333333333333335,
+   "case_rate": 0.8535714285714285,
+   "check_rate": 0.9333333333333333,
+   "calls": 1.0,
+   "tokens": 1435.0333333333333,
+   "seconds": 18.349
+  },
+  "TP": {
+   "n": 30,
+   "pass_rate": 0.5,
+   "case_rate": 0.9428571428571428,
+   "check_rate": 0.9333333333333333,
+   "calls": 2.0,
+   "tokens": 5136.766666666666,
+   "seconds": 53.775999999999996
+  },
+  "D": {
+   "n": 30,
+   "pass_rate": 0.4666666666666667,
+   "case_rate": 0.8892857142857142,
+   "check_rate": 1.0,
+   "calls": 1.0666666666666667,
+   "tokens": 1641.2333333333333,
+   "seconds": 19.721666666666668
+  },
+  "AD": {
+   "n": 30,
+   "pass_rate": 0.6333333333333333,
+   "case_rate": 0.9321428571428572,
+   "check_rate": 1.0,
+   "calls": 1.1,
+   "tokens": 2013.0333333333333,
+   "seconds": 27.857000000000003
+  }
+ },
+ "by_task": {
+  "clean_temperatures": {
+   "A": "10/10",
+   "P": "4/10",
+   "T": "9/10",
+   "TP": "9/10",
+   "D": "9/10",
+   "AD": "10/10"
+  },
+  "fit_decay": {
+   "A": "6/10",
+   "P": "6/10",
+   "T": "4/10",
+   "TP": "5/10",
+   "D": "5/10",
+   "AD": "7/10"
+  },
+  "integrate": {
+   "A": "2/10",
+   "P": "4/10",
+   "T": "0/10",
+   "TP": "1/10",
+   "D": "0/10",
+   "AD": "2/10"
+  }
+ },
+ "tests": {
+  "P vs A": {
+   "n": 30,
+   "rate_a": 0.6,
+   "rate_b": 0.4666666666666667,
+   "b_only": 6,
+   "a_only": 10,
+   "p": 0.454498291015625
+  },
+  "T vs A": {
+   "n": 30,
+   "rate_a": 0.6,
+   "rate_b": 0.43333333333333335,
+   "b_only": 1,
+   "a_only": 6,
+   "p": 0.125
+  },
+  "TP vs T": {
+   "n": 30,
+   "rate_a": 0.43333333333333335,
+   "rate_b": 0.5,
+   "b_only": 5,
+   "a_only": 3,
+   "p": 0.7265625
+  },
+  "D vs T": {
+   "n": 30,
+   "rate_a": 0.43333333333333335,
+   "rate_b": 0.4666666666666667,
+   "b_only": 1,
+   "a_only": 0,
+   "p": 1.0
+  },
+  "D vs P": {
+   "n": 30,
+   "rate_a": 0.4666666666666667,
+   "rate_b": 0.4666666666666667,
+   "b_only": 7,
+   "a_only": 7,
+   "p": 1.0
+  },
+  "D vs A": {
+   "n": 30,
+   "rate_a": 0.6,
+   "rate_b": 0.4666666666666667,
+   "b_only": 2,
+   "a_only": 6,
+   "p": 0.2890625
+  },
+  "AD vs A": {
+   "n": 30,
+   "rate_a": 0.6,
+   "rate_b": 0.6333333333333333,
+   "b_only": 1,
+   "a_only": 0,
+   "p": 1.0
+  },
+  "AD vs T": {
+   "n": 30,
+   "rate_a": 0.43333333333333335,
+   "rate_b": 0.6333333333333333,
+   "b_only": 7,
+   "a_only": 1,
+   "p": 0.0703125
+  },
+  "AD vs D": {
+   "n": 30,
+   "rate_a": 0.4666666666666667,
+   "rate_b": 0.6333333333333333,
+   "b_only": 7,
+   "a_only": 2,
+   "p": 0.1796875
+  }
+ },
+ "trap_mentions": {
+  "clean_temperatures/fahrenheit_to_kelvin": 0.4,
+  "clean_temperatures/real_negative_values": 0.05,
+  "fit_decay/background": 0.95,
+  "fit_decay/starting_values": 0.85,
+  "integrate/uneven_sampling": 0.85,
+  "integrate/minute_conversion": 0.85
+ },
+ "hardest_cases": {
+  "A": {
+   "integrate/minutes_irregular": 5,
+   "integrate/minutes_two_samples": 5,
+   "integrate/duplicate_time": 5,
+   "fit_decay/slow_decay": 4,
+   "fit_decay/seconds_scale": 2
+  },
+  "P": {
+   "integrate/duplicate_time": 6,
+   "clean_temperatures/duplicate_rows": 5,
+   "fit_decay/seconds_scale": 4,
+   "fit_decay/milliseconds_scale": 4,
+   "fit_decay/slow_decay": 4
+  },
+  "T": {
+   "integrate/minutes_irregular": 7,
+   "integrate/minutes_two_samples": 7,
+   "fit_decay/slow_decay": 6,
+   "integrate/duplicate_time": 6,
+   "fit_decay/milliseconds_scale": 3
+  },
+  "TP": {
+   "integrate/duplicate_time": 8,
+   "fit_decay/slow_decay": 4,
+   "fit_decay/milliseconds_scale": 1,
+   "integrate/minutes_irregular": 1,
+   "integrate/minutes_two_samples": 1
+  },
+  "D": {
+   "integrate/minutes_irregular": 7,
+   "integrate/minutes_two_samples": 7,
+   "integrate/duplicate_time": 6,
+   "fit_decay/slow_decay": 5,
+   "fit_decay/milliseconds_scale": 1
+  },
+  "AD": {
+   "integrate/minutes_irregular": 5,
+   "integrate/minutes_two_samples": 5,
+   "integrate/duplicate_time": 5,
+   "fit_decay/slow_decay": 3,
+   "integrate/infinite_time": 1
+  }
+ },
+ "reviews_parsed": 0.5666666666666667
+}

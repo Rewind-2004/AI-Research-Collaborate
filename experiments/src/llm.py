@@ -14,7 +14,8 @@
   (Gemini, a campus gateway, vLLM, ...): "compat:gemini-3-flash-preview" sends model
   "gemini-3-flash-preview" to COMPAT_BASE_URL with COMPAT_API_KEY (environment or ../.env).
   Optional: COMPAT_REASONING_EFFORT (default "low"; "" to omit).
-- Everything else goes to a local Ollama server (e.g. "qwen2.5-coder:7b").
+- Everything else goes to a local Ollama server (e.g. "qwen2.5-coder:7b"). OLLAMA_THINK=false
+  turns off reasoning on thinking models such as Gemma 4 or Qwen3.
 """
 import os
 import random
@@ -253,14 +254,19 @@ def chat(model: str, user: str, seed: int = 0, temperature: float = 0.2,
     elif model.startswith("qwen2.5-coder-32b"):
         text, tin, tout = _chat_modal(model, user, seed, temperature, max_tokens)
     else:
-        r = requests.post(OLLAMA, json={
+        body = {
             "model": model,
             "messages": [{"role": "system", "content": SYSTEM},
                          {"role": "user", "content": user}],
             "stream": False,
             "options": {"temperature": temperature, "seed": seed,
                         "num_predict": max_tokens, "num_ctx": num_ctx},
-        }, timeout=900)
+        }
+        # OLLAMA_THINK=false turns off reasoning on thinking models (much faster); unset keeps the default.
+        think = os.environ.get("OLLAMA_THINK", "").strip().lower()
+        if think:
+            body["think"] = think not in ("0", "false", "no", "off")
+        r = requests.post(OLLAMA, json=body, timeout=1800)
         r.raise_for_status()
         j = r.json()
         text, tin, tout = j["message"]["content"], j.get("prompt_eval_count", 0), j.get("eval_count", 0)

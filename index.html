@@ -7,8 +7,8 @@
   <title>Research Compass: write and check research code with AI</title>
   <meta name="description" content="Describe the research code you need. An AI writes it, separate tests check it in your browser, and you see what passed and what to confirm.">
   <link rel="preload" href="fonts/ibm-plex-sans-wght.woff2" as="font" type="font/woff2" crossorigin>
-  <link rel="icon" href="favicon.svg?v=430a67d1b9" type="image/svg+xml">
-  <link rel="stylesheet" href="style.css?v=430a67d1b9">
+  <link rel="icon" href="favicon.svg?v=1bfc128032" type="image/svg+xml">
+  <link rel="stylesheet" href="style.css?v=1bfc128032">
 </head>
 <body>
 <header class="app-top">
@@ -33,7 +33,7 @@
       <p class="lede">Describe what you need in plain words. The assistant writes the code, tests it with checks written separately, runs both in your browser and fixes what fails. You see the result first, then every step behind it.</p>
       <ol class="start" aria-label="How to start">
         <li id="start-connect"><a href="#api">Connect a model</a><span>OpenAI, Anthropic, Gemini or a model on your computer</span></li>
-        <li><strong>Describe your task</strong><span>or paste code to check, or an idea to explore</span></li>
+        <li><strong>Describe your task</strong><span>or paste code to check or speed up, or an idea to explore</span></li>
         <li><strong>Get code that passed its checks</strong><span>and a short list of what to confirm yourself</span></li>
       </ol>
     </div>
@@ -43,11 +43,12 @@
           <legend>What do you need?</legend>
           <label><input type="radio" name="mode" value="write" checked><span>Write code</span></label>
           <label><input type="radio" name="mode" value="check"><span>Check my code</span></label>
+          <label><input type="radio" name="mode" value="improve"><span>Improve my code</span></label>
           <label><input type="radio" name="mode" value="idea"><span>Explore an idea</span></label>
         </fieldset>
-        <div data-modes="check">
+        <div data-modes="check improve">
           <label for="q-code">Your code</label>
-          <textarea id="q-code" class="code-input" rows="10" spellcheck="false" placeholder="def integrate(t, v):&#10;    ..."></textarea>
+          <textarea id="q-code" class="code-input" rows="10" spellcheck="false" wrap="off" placeholder="def integrate(t, v):&#10;    ..."></textarea>
         </div>
         <label for="q-task" id="q-task-label">What should the code do?</label>
         <textarea id="q-task" rows="6" placeholder="Name the inputs (with units) and what you want back. Example: fit counts = A·exp(−t/τ) to a table with columns t (seconds) and counts; return A and τ."></textarea>
@@ -60,8 +61,19 @@
           <label for="q-background">Your field and experience <span class="hint">(optional)</span></label>
           <input id="q-background" autocomplete="off" placeholder="Example: second-year PhD student in biophysics, comfortable with Python">
         </div>
+        <div data-modes="improve">
+          <label for="q-tol">How close must the results be?</label>
+          <select id="q-tol">
+            <option value="exact">Exactly equal</option>
+            <option value="1e-12">Within 1e-12 (relative)</option>
+            <option value="1e-9" selected>Within 1e-9 (relative)</option>
+            <option value="1e-6">Within 1e-6 (relative)</option>
+          </select>
+          <p class="field-note">Your original code is the reference: the new version must give the same result on every test input, including edge cases and errors. 1e-9 allows tiny floating-point differences from reordered sums.</p>
+        </div>
+        <label class="inline-check" data-modes="write check"><input type="checkbox" id="q-ask" checked> Ask me first if something important is unclear</label>
         <div class="composer-foot">
-          <div data-modes="write check">
+          <div data-modes="write check improve">
             <label for="q-depth">How thorough</label>
             <select id="q-depth">
               <option value="quick">Quick: write, test, one fix</option>
@@ -83,7 +95,8 @@
           <h2>Your result appears here</h2>
           <ul class="gets">
             <li><strong>The code,</strong> ready to copy or download.</li>
-            <li><strong>Every check it was run on:</strong> your own case, values worked out by hand, very different scales, and laws that must always hold.</li>
+            <li><strong>Every check it was run on:</strong> your own case, values worked out by hand, very different scales, and laws that must always hold. Some checks are held back from the AI that fixes the code.</li>
+            <li><strong>How strong the checks are:</strong> small mistakes are planted in the code to see whether the checks notice.</li>
             <li><strong>Problems a review found,</strong> each confirmed by a test that fails.</li>
             <li><strong>What to confirm yourself</strong> before you rely on it.</li>
           </ul>
@@ -91,6 +104,7 @@
           <div class="row examples">
             <button type="button" data-example="write">Example: integrate sensor readings</button>
             <button type="button" data-example="check">Example: check a decay formula</button>
+            <button type="button" data-example="improve">Example: speed up a slow function</button>
             <button type="button" data-example="idea">Example: is this idea feasible?</button>
           </div>
         </div>
@@ -186,21 +200,24 @@
       <p class="lede">Each step is a practice that held up in our experiments (E1–E10) or in published studies. The Manual tab lets you follow the same steps by hand in any AI chat.</p>
       <ol class="pipeline">
         <li><h3>Read only what the task needs</h3><p>It sees a map of your project (file names, function signatures, data columns), picks up to six relevant files and reads those. Pasting unrelated code did not improve accuracy and doubled the cost (E2).</p></li>
-        <li><h3>Plan the function</h3><p>It states the function’s name, inputs with units, output and every assumption it had to make, so you can catch a misunderstanding before any code exists.</p></li>
+        <li><h3>Plan the function, and ask before writing</h3><p>It states the function’s name, inputs with units, output and every assumption it had to make. If a choice would change the result, it asks you first (at most three questions, each with a suggested answer), because a misunderstood request is the most common way AI-written code goes wrong.</p></li>
         <li><h3>Write the code with a plain prompt</h3><p>Plain requests were best or tied; checklists and longer instructions added cost, not accuracy (E1, E3, E7). Your known-answer case is kept out of this prompt: when models saw one check, 9 of 20 answers tuned the code to it and failed at other scales (E10).</p></li>
-        <li><h3>Write tests separately</h3><p>A second request writes tests from your description alone, never seeing the code: your own case, values worked out by hand, very different scales, laws that must always hold, and edge cases. Generating extra tests and iterating on them is the core of AlphaCodium and CodeT.</p></li>
+        <li><h3>Write tests separately, and hold some back</h3><p>A second request writes tests from your description alone, never seeing the code: your own case, values worked out by hand, very different scales, laws that must always hold, and edge cases. Generating extra tests and iterating on them is the core of AlphaCodium and CodeT. About a quarter of these tests are held out: the AI that fixes the code never sees them, so it cannot tailor the code to them.</p></li>
         <li><h3>Run everything in your browser</h3><p>A format check catches broken or incomplete code first (E6), then each test runs separately with a time limit, and failures are re-run once to catch flaky results.</p></li>
         <li><h3>Question failing tests before blaming the code</h3><p>An AI-written test can expect the wrong value. A checker that cannot see the code recomputes each failing test’s expected value; wrong tests are removed and shown to you, unclear ones are left for you to decide. Your own case is always trusted. Without this step a fix would bend correct code toward a wrong test (TestGen-LLM keeps only tests that pass for the same reason).</p></li>
-        <li><h3>Fix with the exact error, a few times at most</h3><p>The fixer gets the exact failing results (E6, Self-Debugging). A fix is kept only if everything that passed before still passes. After two rounds (three in Deep) it stops and tells you, as Anthropic’s code review does after three.</p></li>
+        <li><h3>Fix with the exact error, a few times at most</h3><p>The fixer gets the exact failing results (E6, Self-Debugging); for a held-out check it learns only what kind of check failed. A fix is kept only if everything that passed before still passes. After two rounds (three in Deep) it stops and tells you, as Anthropic’s code review does after three.</p></li>
         <li><h3>Review, but only trust findings a test confirms</h3><p>When models reviewed their own code, 2% of 337 complaints pointed at a real bug and 28% were wrong (E9). So every review finding must come with a test, the page runs it, and only findings whose test fails are shown as confirmed. Style comments are dropped, as in Anthropic’s review filters.</p></li>
+        <li><h3>Measure how strong the checks are</h3><p>Passing weak checks proves little. The page plants one small mistake at a time in the final code (a + turned into −, a &lt; into &lt;=, a number nudged, an error check removed) and counts how many the checks notice. It lists the ones they miss, so you know where to add a case.</p></li>
       </ol>
+      <h3 class="section-sub">Improve my code</h3>
+      <p class="panel-text">To speed up or clean up code that already works, your original is the reference. One request writes test inputs, including empty, NaN, infinite, signed-zero and very large inputs, but never expected values: your original computes those. Another request writes the rewrite without seeing the inputs. Every fifth input is held out from the fixer. The page compares results, raised errors and whether inputs get changed in place, then times both versions alternately and claims a speed difference only when it is clearly larger than the timing noise.</p>
       <div class="scroll"><table class="study-table">
         <caption>How thorough</caption>
         <thead><tr><th scope="col">Setting</th><th scope="col">What it adds</th><th scope="col">Model requests, typical</th></tr></thead>
         <tbody>
-          <tr><th scope="row">Quick</th><td>Plan, code, tests, run, one fix</td><td>4–5</td></tr>
-          <tr><th scope="row">Standard</th><td>Checks failing tests before fixing, up to two fixes, one review whose findings are run</td><td>6–9</td></tr>
-          <tr><th scope="row">Deep</th><td>Two independent versions (the one passing more tests is kept), two reviews with different focus, up to three fixes</td><td>9–14</td></tr>
+          <tr><th scope="row">Quick</th><td>Plan, code, tests, run, one fix, 6 planted mistakes</td><td>4–5</td></tr>
+          <tr><th scope="row">Standard</th><td>Checks failing tests before fixing, up to two fixes, one review whose findings are run, 10 planted mistakes</td><td>6–9</td></tr>
+          <tr><th scope="row">Deep</th><td>Two independent versions (the one passing more tests is kept), two reviews with different focus, up to three fixes, 16 planted mistakes</td><td>9–14</td></tr>
         </tbody></table></div>
 
       <h2 class="section-head" id="why">Why it runs checks instead of trusting the code</h2>
@@ -351,6 +368,10 @@ Check: &lt;paste the check&gt;. Fix the function; keep its name and inputs.</cod
         <li><a href="https://arxiv.org/abs/2402.09171">TestGen-LLM at Meta</a>: keep only generated tests that build and pass; a failing test alone cannot tell a bug from a wrong expectation.</li>
         <li><a href="https://claude.dev/blog/solving-code-review-at-anthropic/">Code review at Anthropic</a>: verify findings before posting, drop style findings, tag severity, cap review rounds.</li>
         <li><a href="https://aider.chat/docs/repomap.html">Aider’s repository map</a>: a compact map of the codebase to pick context.</li>
+        <li><a href="https://github.com/EL4CTEO/fast-anything">fast-anything</a>: rewrites checked against the original on recorded inputs and edge cases, with every fifth input hidden from the agent; timing with a noise control.</li>
+        <li><a href="https://github.com/obra/superpowers">Superpowers</a>: a test is trusted only once it has been seen to fail; planted mistakes apply the same idea to finished code.</li>
+        <li><a href="https://github.com/mattpocock/skills">Matt Pocock’s skills</a>: interview before building, because misalignment is the most common failure.</li>
+        <li><a href="https://github.com/wanshuiyin/auto-claude-code-research-in-sleep">ARIS</a>: report that the checks passed, not that the method works.</li>
       </ul>
     </div>
   </section>
@@ -541,18 +562,18 @@ Check: &lt;paste the check&gt;. Fix the function; keep its name and inputs.</cod
 </main>
 
 <footer><div class="foot"><p>Research Compass. Built for scientists who code with AI. <a href="https://github.com/Rewind-2004/ai-research-collaborate">Source and experiments on GitHub</a></p></div></footer>
-<script src="workbench.js?v=430a67d1b9"></script>
-<script src="checks.js?v=430a67d1b9"></script>
-<script src="ai.js?v=430a67d1b9"></script>
-<script src="engine/llm.js?v=430a67d1b9"></script>
-<script src="engine/prompts.js?v=430a67d1b9"></script>
-<script src="engine/context.js?v=430a67d1b9"></script>
-<script src="engine/runner.js?v=430a67d1b9"></script>
-<script src="engine/pipeline.js?v=430a67d1b9"></script>
-<script src="engine/ideas.js?v=430a67d1b9"></script>
-<script src="engine/examples.js?v=430a67d1b9"></script>
-<script src="review-ui.js?v=430a67d1b9"></script>
-<script src="script.js?v=430a67d1b9"></script>
-<script src="app.js?v=430a67d1b9"></script>
+<script src="workbench.js?v=1bfc128032"></script>
+<script src="checks.js?v=1bfc128032"></script>
+<script src="ai.js?v=1bfc128032"></script>
+<script src="engine/llm.js?v=1bfc128032"></script>
+<script src="engine/prompts.js?v=1bfc128032"></script>
+<script src="engine/context.js?v=1bfc128032"></script>
+<script src="engine/runner.js?v=1bfc128032"></script>
+<script src="engine/pipeline.js?v=1bfc128032"></script>
+<script src="engine/ideas.js?v=1bfc128032"></script>
+<script src="engine/examples.js?v=1bfc128032"></script>
+<script src="review-ui.js?v=1bfc128032"></script>
+<script src="script.js?v=1bfc128032"></script>
+<script src="app.js?v=1bfc128032"></script>
 </body>
 </html>

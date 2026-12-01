@@ -4,27 +4,28 @@ const fs = require('node:fs');
 const path = require('node:path');
 const LLM = require('../engine/llm.js');
 
+const { RunnerCore } = require('../engine/runner.js');
 let pyodidePromise;
-function nodeRunner() {
-  pyodidePromise ||= (async () => {
-    const { loadPyodide } = await import('pyodide');
-    const py = await loadPyodide();
-    py.runPython(fs.readFileSync(path.join(__dirname, '..', 'engine', 'harness.py'), 'utf8'));
-    return py;
-  })();
-  const call = async (name, ...args) => JSON.parse((await pyodidePromise).globals.get(name)(...args));
-  return {
-    async inspect(code) { return call('rc_inspect', code); },
-    async script(code) { return call('rc_run_script', code); },
-    async suite({ code, tests, files = {} }) {
-      const load = await call('rc_load', code, tests, JSON.stringify(files));
-      if (!load.ok) return { load, results: [] };
-      const results = [];
-      for (const t of load.tests) results.push(await call('rc_run_one', t.name));
-      return { load, results };
-    },
-  };
+
+/* The browser's runner logic (RunnerCore) on top of Pyodide in Node. No time limits here: the
+   harness's own deadline still stops planted mistakes that loop. */
+class NodeRunner extends RunnerCore {
+  async start() {
+    pyodidePromise ||= (async () => {
+      const { loadPyodide } = await import('pyodide');
+      const py = await loadPyodide();
+      py.runPython(fs.readFileSync(path.join(__dirname, '..', 'engine', 'harness.py'), 'utf8'));
+      return py;
+    })();
+    return pyodidePromise;
+  }
+  async recover() {}
+  async call(op, payload) {
+    const py = await this.start();
+    return JSON.parse(py.globals.get('rc_dispatch')(op, JSON.stringify(payload)));
+  }
 }
+const nodeRunner = () => new NodeRunner();
 
 /* A scripted model: picks a reply by which step's system prompt it receives, and records prompts. */
 function scriptedModel(replies) {
@@ -35,6 +36,9 @@ function scriptedModel(replies) {
       : /describe what a scientist wants/.test(system) ? 'describe'
       : /write tests for a Python function you cannot see/.test(system) ? 'tests'
       : /check whether failing tests expect/.test(system) ? 'judge'
+      : /gives exactly the same results as the original/.test(system) ? 'improvefix'
+      : /choose test inputs for comparing two versions/.test(system) ? 'cases'
+      : /rewrite Python for a scientist without changing/.test(system) ? 'improve'
       : /fix Python code/.test(system) ? 'fix'
       : /review scientific Python/.test(system) ? 'review'
       : /write correct, readable Python/.test(system) ? 'code'

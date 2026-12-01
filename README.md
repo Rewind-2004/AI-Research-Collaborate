@@ -4,7 +4,7 @@
 
 AI tools let scientists write analysis code quickly, but code that runs without an error can still give a plausible wrong number. This repository combines a website that writes and checks research code for you with the controlled experiments behind its design.
 
-- **The website** (repository root) is an app with tabs. Connect a model in the **API** tab (OpenAI, Anthropic, Gemini, any OpenAI-compatible service, or Ollama on your computer). In the **Assistant** tab, describe the code you need, paste code to check, or describe a research idea. The assistant writes the code, writes tests separately without seeing the code, runs both in your browser with Pyodide, removes tests that expect the wrong value, fixes what fails, and confirms review findings with failing tests. For ideas it searches OpenAlex and judges novelty, prior knowledge and feasibility from the papers it found. How it works: [docs/methods.md](docs/methods.md).
+- **The website** (repository root) is an app with tabs. Connect a model in the **API** tab (OpenAI, Anthropic, Gemini, any OpenAI-compatible service, or Ollama on your computer). In the **Assistant** tab, describe the code you need, paste code to check or to speed up, or describe a research idea. The assistant asks about anything unclear first, writes the code, writes tests separately without seeing the code (holding some back from the fixer), runs both in your browser with Pyodide, removes tests that expect the wrong value, fixes what fails, confirms review findings with failing tests, and measures how strong the tests are by planting mistakes. To improve working code, your original is the reference: the rewrite must give the same results on edge-case inputs, and both are timed. For ideas it searches OpenAlex and judges novelty, prior knowledge and feasibility from the papers it found. How it works: [docs/methods.md](docs/methods.md).
 - **The experiments** ([`experiments/`](experiments/)) compare prompting workflows on runnable coding tasks with local and API models. E1–E10 are complete; their results set the assistant's rules.
 
 ## The four steps
@@ -24,7 +24,7 @@ Visit https://rewind-2004.github.io/AI-Research-Collaborate/, or run `python -m 
 
 | Tab | What it is for |
 |---|---|
-| Assistant | One input: write code, check your code, or explore an idea. The result comes first; every prompt and reply is under "How this was made". |
+| Assistant | One input: write code, check your code, improve your code (same results, faster or clearer), or explore an idea. The result comes first; every prompt and reply is under "How this was made". |
 | Project | A short project brief and, optionally, your project folder. The assistant reads a map of it and picks the files a task needs. |
 | API | Choose a provider and model, enter a key (kept in page memory only), test the connection. Instructions for Ollama. |
 | Guide | What each step does and the evidence for it, and the four steps to follow by hand. |

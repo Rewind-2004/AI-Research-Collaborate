@@ -5,12 +5,15 @@ The page calls these functions through the worker:
   rc_load(code, tests, files)       -> JSON: writes the files, imports the code, collects test_* functions
   rc_run_one(name)                  -> JSON: runs one collected test and classifies the outcome
   rc_run_script(code)               -> JSON: runs a whole script and captures output
+  rc_dispatch(op, payload_json)     -> JSON: the single entry point the worker and the Node tests use;
+                                       it also covers planted mistakes (mutants) and version comparison
 
 One test runs per call so the page can stop a test that hangs (by ending the worker)
 and still report the others.
 """
 import ast
 import contextlib
+import copy
 import importlib
 import io
 import json
@@ -30,6 +33,11 @@ _state = {"tests": {}, "order": [], "load_error": None}
 
 def _plain(value):
     """Turn numpy arrays, pandas objects and tuples into plain Python for comparison."""
+    if hasattr(value, "columns") and hasattr(value, "to_dict"):  # a pandas DataFrame
+        try:
+            return {str(k): _plain(v) for k, v in value.to_dict("list").items()}
+        except Exception:
+            pass
     if hasattr(value, "tolist") and not isinstance(value, (str, bytes)):
         try:
             return value.tolist()
@@ -254,3 +262,323 @@ def rc_run_script(code):
     except BaseException as error:
         return json.dumps({"ok": False, "error": _error_text(error, error.__traceback__), "stdout": out.getvalue()[-3000:]})
     return json.dumps({"ok": True, "stdout": out.getvalue()[-3000:]})
+
+
+# ---------- deadlines (so a planted mistake that loops forever does not need a worker restart) ----------
+
+class _Deadline(Exception):
+    pass
+
+
+@contextlib.contextmanager
+def _deadline(seconds):
+    if not seconds:
+        yield
+        return
+    end = time.perf_counter() + seconds
+    counter = [0]
+
+    def tracer(frame, event, arg):
+        counter[0] += 1
+        if counter[0] % 2000 == 0 and time.perf_counter() > end:
+            raise _Deadline(f"stopped after {seconds:g} s")
+        return tracer
+
+    previous = sys.gettrace()
+    sys.settrace(tracer)
+    try:
+        yield
+    finally:
+        sys.settrace(previous)
+
+
+# ---------- planted mistakes (mutation testing) ----------
+
+_ARITH = {ast.Add: ast.Sub, ast.Sub: ast.Add, ast.Mult: ast.Div, ast.Div: ast.Mult,
+          ast.FloorDiv: ast.Div, ast.Pow: ast.Mult, ast.Mod: ast.FloorDiv}
+_CMP = {ast.Lt: ast.LtE, ast.LtE: ast.Lt, ast.Gt: ast.GtE, ast.GtE: ast.Gt, ast.Eq: ast.NotEq,
+        ast.NotEq: ast.Eq, ast.Is: ast.IsNot, ast.IsNot: ast.Is, ast.In: ast.NotIn, ast.NotIn: ast.In}
+_BOOL = {ast.And: ast.Or, ast.Or: ast.And}
+
+
+def _is_site(node):
+    if isinstance(node, (ast.BinOp, ast.AugAssign)):
+        return type(node.op) in _ARITH
+    if isinstance(node, ast.Compare):
+        return len(node.ops) == 1 and type(node.ops[0]) in _CMP
+    if isinstance(node, ast.BoolOp):
+        return type(node.op) in _BOOL
+    if isinstance(node, ast.Constant):
+        return type(node.value) in (int, float)
+    if isinstance(node, ast.UnaryOp):
+        return isinstance(node.op, ast.USub)
+    return isinstance(node, ast.Raise)
+
+
+class _Mutator(ast.NodeTransformer):
+    """Visits function bodies in a fixed order; counts mutation sites, or changes site number k."""
+
+    def __init__(self, k=-1):
+        self.k, self.i, self.depth, self.change = k, -1, 0, None
+
+    def visit(self, node):
+        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
+            self.depth += 1
+            node = self.generic_visit(node)
+            self.depth -= 1
+            return node
+        if self.depth and _is_site(node):
+            self.i += 1
+            if self.i == self.k:
+                return self._mutate(node)
+        return self.generic_visit(node)
+
+    def _mutate(self, node):
+        before = ast.unparse(node)
+        line = getattr(node, "lineno", None)
+        if isinstance(node, ast.Raise):
+            self.change = (line, f"removed `{before[:60]}`")
+            return ast.copy_location(ast.Pass(), node)
+        if isinstance(node, ast.UnaryOp):
+            self.change = (line, f"`{before[:50]}` → `{ast.unparse(node.operand)[:50]}`")
+            return node.operand
+        if isinstance(node, (ast.BinOp, ast.AugAssign)):
+            node.op = _ARITH[type(node.op)]()
+        elif isinstance(node, ast.Compare):
+            node.ops = [_CMP[type(node.ops[0])]()]
+        elif isinstance(node, ast.BoolOp):
+            node.op = _BOOL[type(node.op)]()
+        elif isinstance(node, ast.Constant):
+            v = node.value
+            node.value = v + 1 if isinstance(v, int) else (v * 2 if v else 1.0)
+        after = ast.unparse(node)
+        self.change = (line, f"`{before[:50]}` → `{after[:50]}`")
+        return node
+
+
+def rc_mutants(code, max_n=10):
+    """Up to max_n copies of the code, each with one small planted mistake inside a function."""
+    try:
+        tree = ast.parse(code)
+    except SyntaxError:
+        return []
+    counter = _Mutator()
+    counter.visit(copy.deepcopy(tree))
+    total = counter.i + 1
+    if total <= 0:
+        return []
+    picks = list(range(total)) if total <= max_n else sorted({round(j * (total - 1) / (max_n - 1)) for j in range(max_n)})
+    original = ast.unparse(tree)
+    out = []
+    for k in picks:
+        mutator = _Mutator(k)
+        changed = ast.fix_missing_locations(mutator.visit(copy.deepcopy(tree)))
+        text = ast.unparse(changed)
+        if text == original or mutator.change is None:
+            continue
+        try:
+            compile(text, "mutant.py", "exec")
+        except SyntaxError:
+            continue
+        out.append({"index": k, "line": mutator.change[0], "description": mutator.change[1], "code": text + "\n"})
+    return out
+
+
+def rc_run_all(limit=4.0):
+    """Run every loaded test; stop at the first one that does not pass (used for planted mistakes)."""
+    if _state["load_error"]:
+        return {"status": "caught", "by": None, "reason": "the changed code did not load"}
+    for name in _state["order"]:
+        out = io.StringIO()
+        try:
+            with _deadline(limit), contextlib.redirect_stdout(out), contextlib.redirect_stderr(out):
+                _state["tests"][name]()
+        except _Deadline:
+            return {"status": "caught", "by": name, "reason": "the changed code ran too long"}
+        except BaseException as error:
+            kind = "a wrong value" if isinstance(error, AssertionError) else type(error).__name__
+            return {"status": "caught", "by": name, "reason": kind}
+    return {"status": "survived", "by": None, "reason": ""}
+
+
+# ---------- comparing a rewrite with the original ----------
+
+_cmp = {"cases": [], "orig": None, "new": None}
+
+
+def _normalize_case(item, i):
+    if isinstance(item, dict) and ("args" in item or "kwargs" in item):
+        args, kwargs, label = item.get("args", ()), item.get("kwargs", {}) or {}, item.get("label")
+    else:
+        args, kwargs, label = item, {}, None
+    if not isinstance(args, (tuple, list)):
+        args = (args,)
+    return {"args": tuple(args), "kwargs": dict(kwargs), "label": str(label) if label else f"input {i + 1}"}
+
+
+def _import_fresh(name, path, text):
+    with open(path, "w", encoding="utf-8") as handle:
+        handle.write(text)
+    sys.modules.pop(name, None)
+    importlib.invalidate_caches()
+    return importlib.import_module(name)
+
+
+def rc_compare_load(original, code, cases, func, files):
+    for path in (WORK, PROJECT):
+        os.makedirs(path, exist_ok=True)
+        if path not in sys.path:
+            sys.path.insert(0, path)
+    _write_files(files)
+    os.chdir(PROJECT)
+    os.environ.setdefault("MPLBACKEND", "Agg")
+    for stage, name, text in (("original", "original_impl", original), ("code", SOLUTION, code)):
+        try:
+            with contextlib.redirect_stdout(io.StringIO()):
+                module = _import_fresh(name, os.path.join(WORK, name + ".py"), text)
+            fn = getattr(module, func)
+        except BaseException as error:
+            return {"ok": False, "stage": stage, "error": _error_text(error, error.__traceback__)}
+        _cmp["orig" if stage == "original" else "new"] = fn
+    try:
+        namespace = {"__name__": "cases"}
+        exec(compile(cases, "cases.py", "exec"), namespace)
+        raw = list(namespace["cases"]())
+        items = [_normalize_case(item, i) for i, item in enumerate(raw)]
+        if "big_case" in namespace:
+            big = _normalize_case(namespace["big_case"](), len(items))
+            big["label"] = "large input (also used for timing)"
+            big["timing"] = True
+            items.append(big)
+    except BaseException as error:
+        return {"ok": False, "stage": "cases", "error": _error_text(error, error.__traceback__)}
+    _cmp["cases"] = items
+    return {"ok": True, "count": len(items), "labels": [c["label"] for c in items],
+            "timing": next((i for i, c in enumerate(items) if c.get("timing")), len(items) - 1)}
+
+
+def _call(fn, case):
+    args, kwargs = copy.deepcopy(case["args"]), copy.deepcopy(case["kwargs"])
+    try:
+        with contextlib.redirect_stdout(io.StringIO()):
+            return fn(*args, **kwargs), None, args, kwargs
+    except _Deadline:
+        raise
+    except BaseException as error:
+        return None, error, args, kwargs
+
+
+def _max_rel(a, b):
+    worst = 0.0
+    if isinstance(a, dict) and isinstance(b, dict):
+        for key in set(a) & set(b):
+            worst = max(worst, _max_rel(a[key], b[key]))
+        return worst
+    if isinstance(a, list) and isinstance(b, list):
+        for x, y in zip(a, b):
+            worst = max(worst, _max_rel(x, y))
+        return worst
+    try:
+        x, y = float(a), float(b)
+    except (TypeError, ValueError):
+        return worst
+    if math.isnan(x) or math.isnan(y) or math.isinf(x) or math.isinf(y) or x == y:
+        return worst
+    return abs(x - y) / max(abs(x), abs(y), 1e-300)
+
+
+def _compare_case(i, rel, abs_tol):
+    case = _cmp["cases"][i]
+    want, err_a, args_a, kw_a = _call(_cmp["orig"], case)
+    got, err_b, args_b, kw_b = _call(_cmp["new"], case)
+    out = {"i": i, "label": case["label"], "args": _short(case["args"] if not case["kwargs"] else (case["args"], case["kwargs"]), 300),
+           "status": "match", "detail": "", "note": "", "max_rel": 0.0, "timing": bool(case.get("timing"))}
+    if err_a and err_b:
+        if type(err_a) is type(err_b):
+            out["detail"] = f"both raised {type(err_a).__name__}"
+        else:
+            out.update(status="mismatch", detail=f"the original raised {type(err_a).__name__}, the new version raised {type(err_b).__name__}: {err_b}")
+        return out
+    if err_a:
+        out.update(status="mismatch", detail=f"the original raised {type(err_a).__name__}: {err_a}; the new version returned {_short(got, 120)}")
+        return out
+    if err_b:
+        out.update(status="mismatch", detail=f"the new version raised {type(err_b).__name__}: {err_b}")
+        return out
+    a, b = _plain(want), _plain(got)
+    problem = _close(b, a, rel, abs_tol, "")
+    if problem:
+        out.update(status="mismatch", detail=problem.replace("got", "new version gave", 1).replace("expected", "original gave", 1))
+    out["max_rel"] = _max_rel(a, b)
+    if _plain(args_a) != _plain(args_b) or _plain(kw_a) != _plain(kw_b):
+        out.update(status="mismatch", detail=(out["detail"] + "; " if out["detail"] else "") + "the new version changes its inputs differently from the original (for example modifying a list or array in place)")
+    if type(want) is not type(got):
+        out["note"] = f"returns {type(got).__name__} instead of {type(want).__name__}"
+    return out
+
+
+def rc_compare_one(i, rel=1e-9, abs_tol=0.0):
+    return _compare_case(i, rel, abs_tol)
+
+
+def rc_compare_all(rel=1e-9, abs_tol=0.0, limit=4.0):
+    """Used for planted mistakes in a rewrite: stop at the first input whose result differs."""
+    try:
+        with _deadline(limit):
+            for i in range(len(_cmp["cases"])):
+                r = _compare_case(i, rel, abs_tol)
+                if r["status"] != "match":
+                    return {"status": "caught", "by": r["label"], "reason": "a different result"}
+    except _Deadline:
+        return {"status": "caught", "by": None, "reason": "the changed code ran too long"}
+    return {"status": "survived", "by": None, "reason": ""}
+
+
+def rc_time(which, i, budget=2.0):
+    """Seconds per call for one input: repeat until each measurement takes about 0.2 s, keep the median of 5."""
+    fn = _cmp["orig" if which == "original" else "new"]
+    case = _cmp["cases"][i]
+    args, kwargs = copy.deepcopy(case["args"]), copy.deepcopy(case["kwargs"])
+    with contextlib.redirect_stdout(io.StringIO()):
+        start = time.perf_counter()
+        fn(*copy.deepcopy(args), **copy.deepcopy(kwargs))
+        single = time.perf_counter() - start
+        n = 1 if single > 0.2 else max(1, min(100000, int(0.2 / max(single, 1e-7))))
+        repeats = 3 if single * n * 5 > budget else 5
+        samples = []
+        for _ in range(repeats):
+            start = time.perf_counter()
+            for _ in range(n):
+                fn(*args, **kwargs)
+            samples.append((time.perf_counter() - start) / n)
+    samples.sort()
+    return {"per_call": samples[len(samples) // 2], "calls": n * repeats}
+
+
+# ---------- single entry point ----------
+
+def rc_dispatch(op, payload):
+    p = json.loads(payload) if isinstance(payload, str) else payload
+    if op == "inspect":
+        return rc_inspect(p["code"])
+    if op == "load":
+        return rc_load(p["code"], p["tests"], p.get("files") or {})
+    if op == "run":
+        return rc_run_one(p["name"])
+    if op == "script":
+        return rc_run_script(p["code"])
+    if op == "mutants":
+        result = rc_mutants(p["code"], p.get("max", 10))
+    elif op == "runall":
+        result = rc_run_all(p.get("limit", 4.0))
+    elif op == "compare_load":
+        result = rc_compare_load(p["original"], p["code"], p["cases"], p["func"], p.get("files") or {})
+    elif op == "compare_one":
+        result = rc_compare_one(p["i"], p.get("rel", 1e-9), p.get("abs", 0.0))
+    elif op == "compare_all":
+        result = rc_compare_all(p.get("rel", 1e-9), p.get("abs", 0.0), p.get("limit", 4.0))
+    elif op == "time":
+        result = rc_time(p["which"], p["i"])
+    else:
+        raise ValueError("unknown operation " + op)
+    return json.dumps(result)

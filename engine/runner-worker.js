@@ -23,24 +23,19 @@ async function packages(source) {
   }
 }
 
-const call = (name, ...args) => JSON.parse(py.globals.get(name)(...args));
+const NEEDS_PACKAGES = new Set(['load', 'script', 'compare_load']);
 
 self.onmessage = async ({ data }) => {
-  const { id, op } = data;
+  const { id, op, payload = {} } = data;
   try {
     ready ||= init();
     await ready;
     let result;
     if (op === 'init') result = { version: py.version };
-    else if (op === 'inspect') result = call('rc_inspect', data.code);
-    else if (op === 'load') {
-      await packages(data.code + '\n' + data.tests);
-      result = call('rc_load', data.code, data.tests, JSON.stringify(data.files || {}));
-    } else if (op === 'run') result = call('rc_run_one', data.name);
-    else if (op === 'script') {
-      await packages(data.code);
-      result = call('rc_run_script', data.code);
-    } else throw new Error('Unknown operation ' + op);
+    else {
+      if (NEEDS_PACKAGES.has(op)) await packages([payload.original, payload.code, payload.tests, payload.cases].filter(Boolean).join('\n'));
+      result = JSON.parse(py.globals.get('rc_dispatch')(op, JSON.stringify(payload)));
+    }
     self.postMessage({ id, ok: true, result });
   } catch (error) {
     self.postMessage({ id, ok: false, error: String((error && error.message) || error) });

@@ -1,0 +1,5 @@
+{
+ "mode_label": "Improve my code",
+ "code": "def normalize(values):\n    \"\"\"Divide every value by the largest value.\"\"\"\n    m = max(values)\n    return [v / m for v in values]\n",
+ "task": "Vectorize it with numpy."
+}

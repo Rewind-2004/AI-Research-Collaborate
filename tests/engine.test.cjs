@@ -662,3 +662,64 @@ test('a relation test is judged again only once, even if it keeps failing', asyn
   assert.equal(model.seen.filter(s => s.step === 'judge').length, 2);
   assert.equal(result.status, 'attention', 'a relation the checker still calls right stays as a failure for you to look at');
 });
+
+/* Real-model runs of "Improve my code" (gemma4:26b): 15 of 17 inputs were written as normalize(1, 2, 3)
+   for def normalize(values), and both versions' TypeError counted as "same"; a vectorized rewrite
+   needed 1 GB at the size the scientist asked for, and nobody said so. */
+const NORM = 'def normalize(values):\n    """Divide every value by the largest value."""\n    m = max(values)\n    return [v / m for v in values]\n';
+const NORM_NEW = 'def normalize(values):\n    m = max(values)\n    if m == 0:\n        return [float("nan")] * len(values)\n    return [v / m for v in values]\n';
+const NORM_SPEC = JSON.stringify({ function: 'normalize', signature: 'def normalize(values)', summary: 'Divide by the largest value.', inputs: [{ name: 'values', meaning: 'numbers' }], returns: 'list', assumptions: [], questions: [] });
+const NORM_BAD_CASES = 'def cases():\n    return [\n        {"args": [1, 2, 4], "label": "simple"},\n        {"args": [0.0, 0.0, 1.0], "label": "zero and positive"},\n        {"args": [["a", "b"]], "label": "strings"},\n        {"args": [[3.0, 6.0]], "label": "two values"},\n    ]\n\ndef big_case():\n    return {"args": [[float(i % 97) for i in range(20000)]], "label": "large"}\n';
+const NORM_GOOD_CASES = 'def cases():\n    return [\n        {"args": [[1, 2, 4]], "label": "simple"},\n        {"args": [[0.0, 0.0, 0.0]], "label": "all zero"},\n        {"args": [[-3.0, -1.0]], "label": "all negative"},\n        {"args": [[3.0, 6.0]], "label": "two values"},\n        {"args": [[5.0]], "label": "single value"},\n    ]\n\ndef big_case():\n    return {"args": [[float(i % 97) for i in range(20000)]], "label": "large"}\n';
+
+test('an input that cannot even call the function is not compared, unlike an error raised inside it', async () => {
+  const out = await nodeRunner().compare({ original: NORM, code: NORM_NEW, cases: NORM_BAD_CASES, func: 'normalize', files: {} });
+  const by = Object.fromEntries(out.results.map(r => [r.label, r]));
+  assert.equal(by.simple.status, 'uncallable');
+  assert.match(by.simple.detail, /could be called as normalize\(1, 2, 4\): normalize\(\) takes 1 positional argument but 3 were given/);
+  assert.equal(by['zero and positive'].status, 'uncallable');
+  assert.equal(by.strings.status, 'match', 'a TypeError raised inside the function is a real, comparable outcome');
+  assert.match(by.strings.detail, /both raised TypeError/);
+  assert.equal(by['two values'].status, 'match');
+});
+
+test('improve: uncallable inputs are sent back once with Python\'s error, and never count as the same', async () => {
+  const model = scriptedModel({ describe: [NORM_SPEC], cases: [fence(NORM_BAD_CASES), fence(NORM_GOOD_CASES)], improve: [fence(NORM_NEW)], improvefix: [fence(NORM_NEW)] });
+  const events = [];
+  const result = await Pipeline.improveCode({ code: NORM, goal: 'Vectorize it.', depth: 'quick', tolerance: '1e-9' }, { config: {}, llm: model, runner: nodeRunner(), onEvent: e => events.push(e.label + ': ' + (e.detail || '')) });
+  const second = model.seen.filter(s => s.step === 'cases')[1].user;
+  assert.match(second, /2 inputs could not call the function at all/);
+  assert.match(second, /normalize\(1, 2, 4\): normalize\(\) takes 1 positional argument but 3 were given/);
+  assert.ok(events.some(e => /^Compare with your original: Same result on 3 of 3 inputs; 2 inputs could not call the function at all/.test(e)), events.join('\n'));
+  // With proper inputs the all-zero case shows the real change: ZeroDivisionError became nan.
+  const zero = result.comparison.find(c => c.label === 'all zero');
+  assert.equal(zero.status, 'mismatch');
+  assert.match(zero.detail, /the original raised ZeroDivisionError/);
+  assert.equal(result.notCalled, 0);
+  assert.equal(result.status, 'attention');
+});
+
+test('improve: inputs still uncallable after the repair are left out and reported, not counted as the same', async () => {
+  const model = scriptedModel({ describe: [NORM_SPEC], cases: [fence(NORM_BAD_CASES), fence(NORM_BAD_CASES)], improve: [fence(NORM)] });
+  const result = await Pipeline.improveCode({ code: NORM, goal: 'Tidy it.', depth: 'quick', tolerance: '1e-9' }, { config: {}, llm: model, runner: nodeRunner() });
+  assert.equal(result.notCalled, 2);
+  assert.equal(result.comparison.filter(c => c.status === 'match').length, 3);
+  assert.equal(result.status, 'attention', 'two inputs tested nothing, so this is not a clean pass');
+});
+
+test('timing also reports the peak memory of one call of each version', async () => {
+  const lean = 'def total(n):\n    s = 0\n    for i in range(n):\n        s += i\n    return s\n';
+  const greedy = 'def total(n):\n    return sum([i for i in range(n)])\n';
+  const runner = nodeRunner();
+  await runner.compare({ original: lean, code: greedy, cases: 'def cases():\n    return [(10,)]\n\ndef big_case():\n    return (300000,)\n', func: 'total', files: {} });
+  const a = await runner.timing('original', 1);
+  const b = await runner.timing('new', 1);
+  assert.ok(b.peak_bytes > 1e6, `a list of 300000 ints takes megabytes, got ${b.peak_bytes}`);
+  assert.ok(b.peak_bytes > 10 * a.peak_bytes, `${b.peak_bytes} vs ${a.peak_bytes}`);
+});
+
+test('the input writer is told how to pass a single list, and to time at the size the goal names', () => {
+  const user = require('../engine/prompts.js').cases({ codeText: NORM, spec: JSON.parse(NORM_SPEC), goal: 'Fast enough for 5000 points.' }).user;
+  assert.match(user, /\{"args": \[\[1, 2, 3\]\]\} calls f\(\[1, 2, 3\]\)/);
+  assert.match(user, /If the goal names an input size \(for example "5000 points"\), use exactly that size/);
+});

@@ -10,6 +10,10 @@
 - Model names starting with "qwen2.5-coder-32b" go to our vLLM server on Modal
   (modal_llm.py; MODAL_LLM_URL and MODAL_LLM_KEY in ../.env). Modal bills GPU time, not
   tokens, so modal_spent() estimates it from call times (see _modal_cost).
+- Model names starting with "compat:" go to any OpenAI-compatible chat completions endpoint
+  (Gemini, a campus gateway, vLLM, ...): "compat:gemini-3-flash-preview" sends model
+  "gemini-3-flash-preview" to COMPAT_BASE_URL with COMPAT_API_KEY (environment or ../.env).
+  Optional: COMPAT_REASONING_EFFORT (default "low"; "" to omit).
 - Everything else goes to a local Ollama server (e.g. "qwen2.5-coder:7b").
 """
 import os
@@ -185,6 +189,49 @@ def _chat_modal(model, user, seed, temperature, max_tokens):
     raise RuntimeError("Modal server: too many retries")
 
 
+_compat_plain = [False]      # set once the server has rejected the optional fields
+
+
+def _chat_compat(model, user, seed, temperature, max_tokens):
+    base = os.environ.get("COMPAT_BASE_URL", "").rstrip("/")
+    key = os.environ.get("COMPAT_API_KEY", "")
+    if not base or not key:
+        raise RuntimeError("Set COMPAT_BASE_URL and COMPAT_API_KEY (environment or experiments/.env)")
+    url = base if base.endswith("/chat/completions") else base + "/chat/completions"
+    headers = {"Authorization": f"Bearer {key}"}
+    body = {"model": model, "temperature": temperature, "seed": seed,
+            "max_tokens": max(max_tokens, 4000) + 8000,          # room for hidden reasoning
+            "messages": [{"role": "system", "content": SYSTEM}, {"role": "user", "content": user}]}
+    effort = os.environ.get("COMPAT_REASONING_EFFORT", "low")
+    if effort:
+        body["reasoning_effort"] = effort
+    if _compat_plain[0]:
+        body.pop("seed"); body.pop("reasoning_effort", None)
+    dropped = _compat_plain[0]
+    for attempt in range(30):
+        try:
+            r = requests.post(url, json=body, headers=headers, timeout=600)
+        except (requests.ConnectionError, requests.Timeout):
+            time.sleep(min(60, 2 ** min(attempt, 6)) + random.random())
+            continue
+        if r.status_code == 400 and not dropped:
+            # Some compatible servers reject optional fields; retry once without them.
+            for field in ("seed", "reasoning_effort"):
+                body.pop(field, None)
+            dropped = _compat_plain[0] = True
+            continue
+        if r.status_code == 429 or r.status_code >= 500:
+            time.sleep(float(r.headers.get("retry-after", 0)) or min(60, 2 ** min(attempt, 6)) + random.random())
+            continue
+        if r.status_code >= 400:
+            raise RuntimeError(f"Compatible API returned HTTP {r.status_code}: {r.text[:300]}")
+        j = r.json()
+        u = j.get("usage") or {}
+        return (j["choices"][0]["message"].get("content") or "",
+                u.get("prompt_tokens", 0), u.get("completion_tokens", 0))
+    raise RuntimeError("Compatible API: too many retries")
+
+
 def price(model, in_tokens, out_tokens):
     """US$ for a call (Muse prices from .env; 0 for local models)."""
     if model.startswith("muse"):
@@ -200,6 +247,8 @@ def chat(model: str, user: str, seed: int = 0, temperature: float = 0.2,
         text, tin, tout = _chat_claude(model, user, max_tokens)
     elif model.startswith("muse"):
         text, tin, tout = _chat_muse(model, user, seed, temperature, max_tokens)
+    elif model.startswith("compat:"):
+        text, tin, tout = _chat_compat(model[len("compat:"):], user, seed, temperature, max_tokens)
     elif model.startswith("qwen2.5-coder-32b"):
         text, tin, tout = _chat_modal(model, user, seed, temperature, max_tokens)
     else:

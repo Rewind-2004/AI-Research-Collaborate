@@ -20,7 +20,7 @@ import json
 import re
 import subprocess
 
-from execute import run_limited  # noqa: E402
+from execute import child_env, run_limited  # noqa: E402
 import sys
 import tempfile
 from concurrent.futures import ThreadPoolExecutor
@@ -100,7 +100,7 @@ def _run(program, timeout=15):
     with tempfile.TemporaryDirectory() as d:
         try:
             p = run_limited([sys.executable, "-I", "-c", program], cwd=d, capture_output=True,
-                               text=True, timeout=timeout, env={"MPLBACKEND": "Agg", "PATH": "/usr/bin:/bin"})
+                               text=True, timeout=timeout, env=child_env())
         except subprocess.TimeoutExpired:
             return None, "The code did not finish within 15 seconds on the example input."
     if p.returncode != 0:

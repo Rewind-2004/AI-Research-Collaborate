@@ -33,7 +33,7 @@ import tempfile
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
-from execute import extract_code, run_limited
+from execute import child_env, extract_code, run_limited
 from format_check import format_check
 from sci_tasks import ROOT, TASKS, hidden_cases, source
 
@@ -152,10 +152,13 @@ def mock_reply(model, task, kind, prompt):
 
 # ---------------------------------------------------------------- execution
 def _python(program, timeout):
+    # The program goes in a file, not on the command line (Windows caps command lines at 32k chars).
     with tempfile.TemporaryDirectory() as d:
+        script = Path(d) / "run.py"
+        script.write_text(program, encoding="utf-8")
         try:
-            return run_limited([sys.executable, "-I", "-c", program], cwd=d, capture_output=True, text=True,
-                               timeout=timeout, env={"MPLBACKEND": "Agg", "PATH": "/usr/bin:/bin"})
+            return run_limited([sys.executable, "-I", str(script)], cwd=d, capture_output=True, text=True,
+                               encoding="utf-8", errors="replace", timeout=timeout, env=child_env())
         except subprocess.TimeoutExpired:
             return None
 
@@ -415,6 +418,22 @@ def validate():
     return ok, report
 
 
+def ask_for_key(model):
+    """Prompt for a missing key with hidden input, so it is never written to a file or shell history.
+    The key lives only in this process's memory."""
+    import os
+    from getpass import getpass
+    import llm                      # loads experiments/.env first, if that file exists
+    names = {"compat:": ("COMPAT_API_KEY",), "muse": ("MUSE_API_KEY",), "claude": ("ANTHROPIC_API_KEY",)}
+    for prefix, keys in names.items():
+        if model.startswith(prefix):
+            for key in keys:
+                if not os.environ.get(key):
+                    os.environ[key] = getpass(f"{key} for {model} (input hidden): ").strip()
+            if prefix == "compat:" and not os.environ.get("COMPAT_BASE_URL"):
+                os.environ["COMPAT_BASE_URL"] = input("COMPAT_BASE_URL: ").strip()
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--model", default=DEFAULT_MODEL)
@@ -429,6 +448,7 @@ def main():
         ok, _ = validate()
         raise SystemExit(0 if ok else 1)
     if not args.analyse:
+        ask_for_key(args.model)
         run(args.model, args.seeds, args.tasks, args.workers, args.results_dir)
     analyse(args.model, args.results_dir)
 

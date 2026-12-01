@@ -29,9 +29,14 @@ jobs:
       - run: python tests/browser_smoke.py
       - run: python tests/browser_app.py
   experiments:
+    # macOS runs in macos.yml: GitHub often has no free macOS machine, and a
+    # job that never starts would mark every run here as failed. Keep the steps
+    # below the same as there.
+    timeout-minutes: 15
     strategy:
+      fail-fast: false
       matrix:
-        os: [ubuntu-24.04, windows-latest, macos-latest]
+        os: [ubuntu-24.04, windows-latest]
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4

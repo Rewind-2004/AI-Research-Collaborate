@@ -1,0 +1,31 @@
+name: Experiments on macOS
+# GitHub often has no free macOS machine; a job then waits about 15 minutes and
+# is cancelled before any step runs. So this runs only when the experiments (or
+# this file) change, once a week, and from "Run workflow", instead of on every
+# pull request, and a cancelled run here does not mark the main checks failed.
+on:
+  push:
+    branches: [main]
+    paths: ['experiments/**', '.github/workflows/macos.yml']
+  pull_request:
+    paths: ['experiments/**', '.github/workflows/macos.yml']
+  schedule:
+    - cron: '17 3 * * 1'   # Mondays 03:17 UTC
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  experiments:
+    name: experiments (macos-latest)
+    runs-on: macos-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      # Keep these steps the same as the experiments job in tests.yml.
+      - run: python -m pip install numpy==2.5.5 scipy==1.18.1 pandas==2.2.3
+      - run: python experiments/src/format_check.py
+      - run: python experiments/src/e10.py --validate
+      - run: python -m unittest discover -s experiments/tests

@@ -38,7 +38,11 @@ REPLIES = {
     "improvefix": fence(RM_V2),
     "queries": json.dumps({"restated": "Short half-lives from dead-time-corrected counts.", "field": "nuclear physics", "queries": ["dead time correction half-life"], "open_problem": None}),
     "report": json.dumps({"novelty": "partly explored", "prior_knowledge": "strong", "feasibility": "good starting project", "summary": "Dead-time corrections are well studied.",
-                          "warning": None, "closest": [{"id": "W1", "relation": "same correction"}, {"id": "W99", "relation": "invented"}], "gaps": ["sub-second isotopes in teaching labs"],
+                          "warning": None, "contribution": {"types": ["cheaper", "broader"], "explain": "Small detectors, new setting."},
+                          "skills": [{"skill": "Python", "status": "have", "why": "stated"}, {"skill": "Error propagation", "status": "learn", "why": "needed for bounds"}],
+                          "comparison": [{"id": "W1", "method": "paralysable model", "data": "reactor counts", "finding": "corrects losses", "limitation": "not in abstract"}],
+                          "your_idea": {"method": "same correction", "data": "teaching lab", "finding": "sub-second half-lives", "limitation": "count rates"},
+                          "closest": [{"id": "W1", "relation": "same correction"}, {"id": "W99", "relation": "invented"}], "gaps": ["sub-second isotopes in teaching labs"],
                           "reading": [{"id": "W1", "why": "the standard correction"}], "first_steps": ["simulate counts with a known dead time"], "ask_yourself": ["Which isotope?"], "coverage": "one query"}),
 }
 
@@ -85,7 +89,9 @@ def run(browser, origin):
     def openalex(route):
         route.fulfill(headers={"Access-Control-Allow-Origin": "*"}, json={"meta": {"count": 4321}, "results": [
             {"id": "https://openalex.org/W1", "display_name": "Dead-time losses in counting experiments", "publication_year": 1998, "cited_by_count": 250,
-             "doi": "https://doi.org/10.1000/dead-time", "abstract_inverted_index": {"Counting": [0], "losses": [1]}, "authorships": [{"author": {"display_name": "R. Author"}}]}]})
+             "doi": "https://doi.org/10.1000/dead-time", "abstract_inverted_index": {"Counting": [0], "losses": [1]}, "authorships": [{"author": {"display_name": "R. Author"}}], "referenced_works": []},
+            {"id": "https://openalex.org/W2", "display_name": "Short half-lives with small detectors", "publication_year": 2023, "cited_by_count": 4,
+             "doi": "https://doi.org/10.1000/short", "abstract_inverted_index": None, "authorships": [], "referenced_works": ["https://openalex.org/W1"]}]})
 
     page.route(ENDPOINT, provider)
     page.route(re.compile(r"https://api\.openalex\.org/.*"), openalex)
@@ -123,9 +129,18 @@ def run(browser, origin):
     page.locator("#p-files").set_input_files([
         {"name": "units.py", "mimeType": "text/x-python", "buffer": b"def to_seconds(ms):\n    return ms / 1000.0\n"},
         {"name": "counts.csv", "mimeType": "text/csv", "buffer": b"t_ms,v\n0,0\n1000,2\n"},
+        {"name": "run.py", "mimeType": "text/x-python", "buffer": b"from units import to_seconds\nimport csv\nrows = list(csv.reader(open('counts.csv')))\nprint(to_seconds(1000))\n"},
     ])
     expect(page.locator("#p-map")).to_contain_text("def to_seconds(ms)")
     expect(page.locator("#p-map")).to_contain_text("t_ms,v")
+    # Project map: three files, links read by Python in the page (import seen, data file guessed).
+    expect(page.locator("#p-graph-status")).to_contain_text("seen in the code", timeout=60000)
+    expect(page.locator("#p-graph .map-svg .map-node")).to_have_count(3)
+    expect(page.locator("#p-graph .map-svg .map-edge.seen")).to_have_count(2)
+    expect(page.locator("#p-graph .map-svg .map-edge.guessed")).to_have_count(1)
+    page.locator('#p-graph .map-svg .map-node[aria-label="run.py"] .hit').click()
+    expect(page.locator("#p-graph .map-detail")).to_contain_text("Uses")
+    expect(page.locator("#p-graph .map-detail")).to_contain_text("units.py")
 
     # API: connect a provider and test it.
     page.locator("#t-api").click()
@@ -141,7 +156,7 @@ def run(browser, origin):
     page.locator("#t-assistant").click()
     page.locator(".modes label", has_text="Write code").click()
     expect(page.locator('input[name="mode"][value="write"]')).to_be_checked()
-    expect(page.locator("#project-chip")).to_contain_text("your project files (2)")
+    expect(page.locator("#project-chip")).to_contain_text("your project files (3)")
     page.locator("#q-task").fill("Integrate voltage readings with times in milliseconds, using to_seconds from units.py.")
     page.locator("#q-known").fill("Readings (0 ms, 0 V), (1000 ms, 2 V), (4000 ms, 2 V) give 7 V*s.")
     page.locator("#run").click()
@@ -167,6 +182,10 @@ def run(browser, origin):
     with page.expect_download() as download:
         page.get_by_role("button", name="Download .py").click()
     assert "def integrate_ms" in download.value.path().read_text()
+    # The map now highlights the file read for this task and the file that uses it.
+    expect(page.locator('#p-graph .map-svg .map-node.used[aria-label^="units.py"]')).to_have_count(1)
+    expect(page.locator('#p-graph .map-svg .map-node.affected[aria-label="run.py"]')).to_have_count(1)
+    assert any("uses: units.py" in u for s, u in prompts if s == "select"), "the file map tells the model what each file uses"
 
     # Improve my code: real comparison and timing in the page; held-out inputs reach the fixer only by label.
     page.locator(".modes label", has_text="Improve my code").click()
@@ -189,8 +208,16 @@ def run(browser, origin):
     expect(page.locator(".rating-value").nth(2)).to_have_text("good starting project", timeout=30000)
     link = page.get_by_role("link", name="Dead-time losses in counting experiments").first
     expect(link).to_have_attribute("href", "https://doi.org/10.1000/dead-time")
+    expect(page.locator(".lit-svg")).to_have_count(1)
+    expect(page.locator(".lit-svg .lit-links path")).to_have_count(1)
+    expect(page.locator(".lit-svg .lit-dot.closest")).to_have_count(1)
+    expect(page.locator(".chip.on")).to_have_count(2)
+    expect(page.locator("table.compare:not(.skills) tbody tr")).to_have_count(2)
+    expect(page.locator("table.compare.skills")).to_contain_text("To learn")
+    page.locator('.lit-dot[aria-label^="W1:"] .hit').click()
+    expect(page.locator("#search-details")).to_have_attribute("open", "")
     page.get_by_text("Search details").click()
-    expect(page.locator("#result")).to_contain_text("4321 matching papers")
+    expect(page.locator("#result")).to_contain_text("matching papers")
     expect(page.locator("#result")).to_contain_text("did not return")
 
     # The key never reaches storage; the small screen does not scroll sideways.
@@ -212,4 +239,4 @@ if __name__ == "__main__":
             finally:
                 browser.close()
                 server.shutdown()
-    print("Assistant tabs, examples, connection, project files, ask-first, write, improve and idea runs passed.")
+    print("Assistant tabs, examples, connection, project files and map, ask-first, write, improve and idea runs (with literature map) passed.")

@@ -103,6 +103,12 @@
       }, perMutantMs);
     }
 
+    /* Project map: imports, calls and data-file mentions, parsed by Python itself (no model). */
+    async projectGraph(files, data) {
+      await this.start();
+      return this.call('project_graph', { files, data }, 60000);
+    }
+
     async loadCompare({ original, code, cases, func, files = {} }) {
       await this.start();
       return this.call('compare_load', { original, code, cases, func, files }, 240000);
@@ -116,7 +122,7 @@
   }
 
   class PyRunner extends RunnerCore {
-    constructor({ workerUrl = 'engine/runner-worker.js?v=1bfc128032', index, onProgress } = {}) {
+    constructor({ workerUrl = 'engine/runner-worker.js?v=2528699b4c', index, onProgress } = {}) {
       super();
       this.workerUrl = workerUrl;
       this.index = index || globalThis.COMPASS_PYODIDE_INDEX;

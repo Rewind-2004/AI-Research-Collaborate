@@ -18,7 +18,7 @@ from. The code is in [`engine/`](../engine/); every prompt is in
 
 | Step | What it does | What it may see | Why |
 |---|---|---|---|
-| 1. Read the project | Builds a map of the project folder (file names, sizes, Python signatures, the first rows of data files). The model picks up to six files; only those are read. Data files are never sent whole. | Task, project brief, file map | Repository maps in coding tools ([Aider](https://aider.chat/docs/repomap.html)). Pasting unrelated code did not help and doubled cost (E2). |
+| 1. Read the project | Builds a map of the project folder (file names, sizes, Python signatures, the first rows of data files) and a graph of which files use which: imports and resolved calls ("seen in the code"), calls matched only by name and data files named in string literals ("guessed"), all parsed by Python's `ast` in the page, with no model. The model picks up to six files; files they depend on (seen links, plus the data files they name) are added. Only those are read; data files are never sent whole. The Project tab draws the graph and highlights the files the last task read and the files that use them. | Task, project brief, file map with each file's links | Repository maps ([Aider](https://aider.chat/docs/repomap.html)); a parsed code graph with provenance on every link ([Graphify](https://github.com/Graphify-Labs/graphify)). Pasting unrelated code did not help and doubled cost (E2). |
 | 2. Plan the function | Name, signature, inputs with units, return value, assumptions. | Task, chosen files | Problem reflection before coding ([AlphaCodium](https://arxiv.org/abs/2401.08500)); surfaces misunderstandings early. |
 | 2b. Ask first | Up to three questions whose answer would change the result, each with a suggested default already selected. Accepting the defaults costs no request; a changed answer triggers one re-plan, and every later step sees the answers. Can be switched off. | The planner's questions | Misalignment is the most common failure, so interview before building ([mattpocock/skills](https://github.com/mattpocock/skills)). |
 | 3. Write the code | Plain prompt, then the format check; one re-ask if the format is broken. | Task, plan, chosen files. **Not** the known case, **not** the tests. | Plain prompts were best or tied (E1, E3, E7). Seeing one check made models tune code to it: 9 of 20 answers (E10). Format check: E6. |
@@ -59,9 +59,17 @@ The same results on these inputs show the rewrite behaves like the original on t
    count for each query.
 3. The model judges novelty, prior knowledge and feasibility **using only the papers found**,
    cited by id. It must say plainly if the idea depends on a problem that has resisted solution for
-   decades, and suggest a tractable version.
+   decades, and suggest a tractable version. It also names the kind of contribution (higher, faster,
+   stronger, cheaper, broader), compares the skills the idea needs with the researcher's stated
+   background, and fills a comparison table of up to five closest papers (method, data, finding,
+   limitation) from their abstracts, with a row for the idea itself
+   ([Supervisor-Skills](https://github.com/HKUSTDial/Supervisor-Skills/blob/main/README.en.md)).
+   Rows for papers not in the results are removed like any other invented reference.
 4. The page removes any reference to a paper that was not in the results. Titles and links are
    always taken from the search results, never from the model's text.
+5. A chart places each paper by year and citations (log scale), draws a line where one paper's
+   reference list (from OpenAlex) contains another, highlights the closest papers and shows the
+   idea at the present year. It is drawn as plain SVG in the page.
 
 ## Privacy and safety
 

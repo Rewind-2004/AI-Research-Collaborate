@@ -188,7 +188,41 @@
     for (const f of out) known.set(f.path, f);
     project.files = [...known.values()].sort((a, b) => a.path.localeCompare(b.path));
     renderFileMap();
+    buildGraph();
   }
+
+  /* Project map: Python parses imports, calls and data-file mentions in this page (no model). */
+  let lastUsed = [], lastAffected = [];
+  async function buildGraph() {
+    const code = {}, data = [];
+    for (const f of project.files) {
+      if (/\.(csv|tsv|dat|txt)$/i.test(f.path)) data.push(f.path);
+      else if (/\.(py|ipynb)$/i.test(f.path) && typeof f.text === 'string' && !f.partial) code[f.path] = f.text;
+    }
+    project.graph = null;
+    if (!project.files.length) { renderGraph(); return; }
+    if (Object.keys(code).length) {
+      $('p-graph-status').textContent = 'Building the map: Python is reading the imports in this page. Nothing is sent anywhere.';
+      $('p-graph-panel').hidden = false;
+      try { project.graph = await getRunner().projectGraph(code, data); }
+      catch (error) { $('p-graph-status').textContent = 'The map could not be built (' + error.message + '). The file list still works.'; }
+    }
+    renderGraph();
+  }
+  function renderGraph() {
+    const panel = $('p-graph-panel');
+    if (!project.files.length) { panel.hidden = true; $('p-graph').replaceChildren(); return; }
+    panel.hidden = false;
+    const graph = project.graph || { files: {}, edges: [] };
+    const seen = graph.edges.filter(e => e.provenance === 'seen').length;
+    const guessedCount = graph.edges.length - seen;
+    const broken = Object.values(graph.files).filter(f => f.error).length;
+    $('p-graph-status').textContent = project.graph
+      ? `${plural(seen, 'link')} seen in the code (imports and calls), ${plural(guessedCount, 'link')} guessed from names.${broken ? ` ${plural(broken, 'file')} could not be parsed.` : ''} When you run a task, the files it reads are highlighted.`
+      : 'No Python files to read links from, so only the files are shown.';
+    globalThis.CompassGraph.renderProjectMap($('p-graph'), { entries: Context.buildMap(project.files), graph, used: lastUsed, affected: lastAffected });
+  }
+
   function renderFileMap() {
     const entries = Context.buildMap(project.files);
     const box = $('p-map');
@@ -211,7 +245,7 @@
   $('p-pick-files').addEventListener('click', () => $('p-files').click());
   $('p-folder').addEventListener('change', event => { readFiles(event.target.files, true); event.target.value = ''; });
   $('p-files').addEventListener('change', event => { readFiles(event.target.files, false); event.target.value = ''; });
-  $('p-clear').addEventListener('click', () => { project.files = []; renderFileMap(); });
+  $('p-clear').addEventListener('click', () => { project.files = []; project.graph = null; lastUsed = []; lastAffected = []; renderFileMap(); renderGraph(); });
   function updateProjectChip() {
     const chip = $('project-chip');
     chip.replaceChildren();
@@ -268,7 +302,7 @@
     progress.hidden = false;
     progress.replaceChildren(el('p', { class: 'progress-title', text: 'Working…' }), el('ol', { class: 'steps-live', id: 'steps-live' }));
     const onEvent = (_, events) => renderSteps($('steps-live'), events);
-    const input = { project: { name: project.name, question: project.question, conventions: project.conventions }, files: project.files, depth: $('q-depth').value, knownCase: $('q-known').value.trim(), askFirst: $('q-ask').checked };
+    const input = { project: { name: project.name, question: project.question, conventions: project.conventions }, files: project.files, graph: project.graph, depth: $('q-depth').value, knownCase: $('q-known').value.trim(), askFirst: $('q-ask').checked };
     const deps = { config: c, runner: getRunner(), signal: controller.signal, onEvent, askUser };
     try {
       let result;
@@ -279,6 +313,11 @@
       connected = fingerprint(c);
       updateConnection();
       progress.hidden = true;
+      if (result.context && result.context.length) {
+        lastUsed = result.context.map(f => f.path);
+        lastAffected = Context.usedBy(project.graph, lastUsed);
+        renderGraph();
+      }
       showResult(result, false);
     } catch (error) {
       const stopped = error.name === 'AbortError' || controller.signal.aborted;
@@ -588,8 +627,13 @@
         el('ul', { class: 'confirm' }, ...unconfirmed.map(f => el('li', {}, el('strong', { text: f.title + '. ' }), (f.note || f.why || '') + ` (${f.verified})`)))));
     }
     if (result.agreement) out.push(el('p', { class: 'note', text: `Two versions were written independently: version 1 passed ${Math.max(result.agreement.first, 0)} and version 2 passed ${Math.max(result.agreement.second, 0)} of ${result.agreement.total} checks; they agreed on ${result.agreement.same}.` }));
-    if (result.context && result.context.length) out.push(el('p', { class: 'note', text: 'Project files read: ' + result.context.map(f => f.path + ' (' + f.why + ')').join('; ') }));
+    if (result.context && result.context.length) out.push(projectFilesNote(result));
     return out;
+  }
+
+  function projectFilesNote(result) {
+    return el('p', { class: 'note' }, 'Project files read: ' + result.context.map(f => f.path + ' (' + f.why + ')').join('; ') + '. ',
+      el('a', { href: '#project', text: 'See them on the project map' }));
   }
 
   function renderImprove(result) {
@@ -658,7 +702,7 @@
       el('div', { class: 'row' }, downloadButton('compare_inputs.py', () => `# Inputs Research Compass used to compare the two versions of ${name}.\n${result.cases || ''}`, 'Download the inputs'))));
     const strong = strengthSection(result.strength, 'The comparison inputs');
     if (strong) out.push(strong);
-    if (result.context && result.context.length) out.push(el('p', { class: 'note', text: 'Project files read: ' + result.context.map(f => f.path + ' (' + f.why + ')').join('; ') }));
+    if (result.context && result.context.length) out.push(projectFilesNote(result));
     return out;
   }
 
@@ -671,22 +715,63 @@
     if (r.warning) out.push(el('p', { class: 'warning-box', text: r.warning }));
     out.push(el('p', { class: 'idea-summary', text: r.summary }));
     const byId = new Map(result.works.map(w => [w.id, w]));
-    const workItem = (w, extra) => {
+    const workItem = (w, extra, anchor) => {
       const url = safeUrl(w.url);
-      return el('li', {}, url ? el('a', { href: url, rel: 'noopener', target: '_blank', text: w.title }) : el('span', { text: w.title }),
+      return el('li', { id: anchor ? 'work-' + w.id : null }, el('span', { class: 'work-id', text: w.id + ' ' }), url ? el('a', { href: url, rel: 'noopener', target: '_blank', text: w.title }) : el('span', { text: w.title }),
         el('span', { class: 'work-meta', text: ` ${[w.authors && w.authors.length ? w.authors.join(', ') : '', w.year, w.venue, w.cited != null ? 'cited ' + w.cited + ' times' : ''].filter(Boolean).join(', ')}` }),
         extra ? el('p', { text: extra }) : null);
     };
+    // What kind of contribution (Higher / Faster / Stronger / Cheaper / Broader).
+    const KINDS = { higher: 'Higher: better accuracy or quality', faster: 'Faster: less time', stronger: 'Stronger: more robust or reliable', cheaper: 'Cheaper: less data, compute or money', broader: 'Broader: new settings or questions' };
+    if (r.contribution && (r.contribution.types.length || r.contribution.explain)) {
+      out.push(section('What kind of contribution it would be',
+        el('ul', { class: 'chips', 'aria-label': 'Contribution types' }, ...Object.entries(KINDS).map(([k, label]) => {
+          const on = r.contribution.types.includes(k);
+          return el('li', { class: 'chip' + (on ? ' on' : '') }, (on ? '✓ ' : '') + label, el('span', { class: 'sr-only', text: on ? ' (yes)' : ' (no)' }));
+        })),
+        r.contribution.explain ? el('p', { text: r.contribution.explain }) : null));
+    }
+    // Literature map: year by citations, citation links, your idea at "now".
+    const mapBox = el('div', { class: 'lit-map' });
+    const pick = id => {
+      const all = document.getElementById('search-details');
+      if (all) all.open = true;
+      const target = document.getElementById('work-' + id);
+      if (target) { target.scrollIntoView({ block: 'center', behavior: 'smooth' }); target.classList.add('flash'); setTimeout(() => target.classList.remove('flash'), 1600); }
+    };
+    globalThis.CompassGraph.renderLiteratureMap(mapBox, { works: result.works, links: result.links || [], closest: r.closest.map(c => c.id), reading: r.reading.map(c => c.id), onPick: pick });
+    if (mapBox.childNodes.length) out.push(section('Where the papers found sit', mapBox));
+    // Comparison table, one row per paper (from abstracts), plus your idea.
+    if (r.comparison.length) {
+      const cols = ['method', 'data', 'finding', 'limitation'];
+      const head = el('tr', {}, el('th', { scope: 'col', text: 'Paper' }), ...['Method', 'Data', 'Finding', 'Limitation'].map(t => el('th', { scope: 'col', text: t })));
+      const rows = r.comparison.map(row => {
+        const w = byId.get(row.id);
+        return el('tr', {}, el('th', { scope: 'row' }, el('span', { class: 'work-id', text: row.id + ' ' }), w ? (w.title.length > 70 ? w.title.slice(0, 68) + '…' : w.title) : ''), ...cols.map(c => el('td', { text: row[c] || '' })));
+      });
+      if (r.your_idea) rows.push(el('tr', { class: 'yours' }, el('th', { scope: 'row', text: 'Your idea' }), ...cols.map(c => el('td', { text: r.your_idea[c] || '' }))));
+      out.push(section('How the closest work compares', el('div', { class: 'scroll' }, el('table', { class: 'compare' }, el('thead', {}, head), el('tbody', {}, ...rows))),
+        el('p', { class: 'note', text: 'Each row is written from that paper’s abstract only, so check the full paper before relying on a cell.' })));
+    }
     if (r.closest.length) out.push(section('Closest prior work', el('ul', { class: 'works' }, ...r.closest.map(c => workItem(byId.get(c.id), c.relation)))));
+    if (r.skills && r.skills.length) {
+      const STATUS = { have: 'You have this', learn: 'To learn', unclear: 'Unclear' };
+      out.push(section('Can you do it?', el('div', { class: 'scroll' }, el('table', { class: 'compare skills' },
+        el('thead', {}, el('tr', {}, el('th', { scope: 'col', text: 'Skill the idea needs' }), el('th', { scope: 'col', text: 'You' }), el('th', { scope: 'col', text: 'Why' }))),
+        el('tbody', {}, ...r.skills.map(k => el('tr', { class: 'skill-' + k.status }, el('th', { scope: 'row', text: k.skill }), el('td', { text: STATUS[k.status] }), el('td', { text: k.why })))))),
+        !result.input.background ? el('p', { class: 'note', text: 'Add your field and experience next time to get a real comparison here.' }) : null));
+    }
     if (r.gaps.length) out.push(section('What still looks open', el('ul', {}, ...r.gaps.map(g => el('li', { text: g })))));
     if (r.first_steps.length) out.push(section('First steps', el('ol', {}, ...r.first_steps.map(g => el('li', { text: g })))));
     if (r.reading.length) out.push(section('Read first', el('ul', { class: 'works' }, ...r.reading.map(c => workItem(byId.get(c.id), c.why)))));
     if (r.ask_yourself.length) out.push(section('Questions to settle before you start', el('ul', {}, ...r.ask_yourself.map(g => el('li', { text: g })))));
     const s = result.signals;
-    out.push(details('Search details',
+    const searchDetails = details('Search details',
       el('ul', {}, ...s.counts.map(c => el('li', { text: `“${c.query}”: ${c.count ?? 'unknown'} matching papers in ${c.source || 'the index'}${c.note ? ' (' + c.note + ')' : ''}` }))),
-      el('p', { class: 'note', text: `${s.recent} of the ${s.total} papers shown to the model are from the last three years.${r.dropped ? ` The model mentioned ${plural(r.dropped, 'paper')} that the search did not return; ${r.dropped === 1 ? 'it was' : 'they were'} removed.` : ''} ${r.coverage || ''}` }),
-      el('p', { class: 'small-label', text: 'All papers found' }), el('ol', { class: 'works' }, ...result.works.map(w => workItem(w)))));
+      el('p', { class: 'note', text: `${s.recent} of the ${s.total} papers shown to the model are from the last three years; ${plural(s.links || 0, 'citation link')} among them.${r.dropped ? ` The model mentioned ${plural(r.dropped, 'paper')} that the search did not return; ${r.dropped === 1 ? 'it was' : 'they were'} removed.` : ''} ${r.coverage || ''}` }),
+      el('p', { class: 'small-label', text: 'All papers found' }), el('ol', { class: 'works' }, ...result.works.map(w => workItem(w, null, true))));
+    searchDetails.id = 'search-details';
+    out.push(searchDetails);
     return out;
   }
 

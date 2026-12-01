@@ -192,12 +192,15 @@
     const entries = Context.buildMap(files);
     const known = new Set(entries.map(e => e.path));
     const chosen = await run.step('Read the project', async event => {
-      const value = await run.ask(event, Prompts.selectFiles({ task: input.task, project: input.project, fileMap: Context.mapText(entries) }), 'json',
+      const value = await run.ask(event, Prompts.selectFiles({ task: input.task, project: input.project, fileMap: Context.mapText(entries, 12000, input.graph) }), 'json',
         v => Array.isArray(v && v.files) ? true : 'a "files" list');
       const picked = value.files.filter(f => f && known.has(f.path)).slice(0, 6);
-      event.detail = picked.length ? 'Using ' + picked.map(f => f.path).join(', ') : 'No project file is needed for this task.';
-      event.files = picked;
-      return picked;
+      // Bring along what the picked files depend on (seen in the code), so nothing they import is missed.
+      const extra = Context.withDependencies(picked.map(f => f.path), input.graph).filter(f => known.has(f.path));
+      const all = picked.map(f => ({ ...f, by: 'model' })).concat(extra.map(f => ({ ...f, by: 'map' })));
+      event.detail = all.length ? 'Using ' + picked.map(f => f.path).join(', ') + (extra.length ? ` (plus ${extra.map(f => f.path).join(', ')}, which ${extra.length === 1 ? 'they depend' : 'they depend'} on)` : '') : 'No project file is needed for this task.';
+      event.files = all;
+      return all;
     });
     const paths = chosen.map(f => f.path);
     return { context: Context.gather(files, paths), runFiles: Context.runFiles(files, paths), dataNotes: Context.dataNotes(files, paths), chosen };

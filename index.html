@@ -7,8 +7,8 @@
   <title>Research Compass: write and check research code with AI</title>
   <meta name="description" content="Describe the research code you need. An AI writes it, separate tests check it in your browser, and you see what passed and what to confirm.">
   <link rel="preload" href="fonts/ibm-plex-sans-wght.woff2" as="font" type="font/woff2" crossorigin>
-  <link rel="icon" href="favicon.svg?v=1bfc128032" type="image/svg+xml">
-  <link rel="stylesheet" href="style.css?v=1bfc128032">
+  <link rel="icon" href="favicon.svg?v=2528699b4c" type="image/svg+xml">
+  <link rel="stylesheet" href="style.css?v=2528699b4c">
 </head>
 <body>
 <header class="app-top">
@@ -142,6 +142,11 @@
           <div id="p-map" class="file-map"></div>
         </div>
       </div>
+      <div class="panel map-panel" id="p-graph-panel" hidden>
+        <h3>Project map</h3>
+        <p class="panel-text" id="p-graph-status" role="status"></p>
+        <div id="p-graph"></div>
+      </div>
     </div>
   </section>
   <section class="tabpanel" id="api" role="tabpanel" aria-labelledby="t-api" hidden>
@@ -199,7 +204,7 @@
       <h2>How the assistant checks AI-written code</h2>
       <p class="lede">Each step is a practice that held up in our experiments (E1–E10) or in published studies. The Manual tab lets you follow the same steps by hand in any AI chat.</p>
       <ol class="pipeline">
-        <li><h3>Read only what the task needs</h3><p>It sees a map of your project (file names, function signatures, data columns), picks up to six relevant files and reads those. Pasting unrelated code did not improve accuracy and doubled the cost (E2).</p></li>
+        <li><h3>Read only what the task needs</h3><p>It sees a map of your project: file names, function signatures, data columns, and which files use which (imports and calls read by Python itself, no AI). It picks up to six relevant files, and the files those depend on come along automatically. Pasting unrelated code did not improve accuracy and doubled the cost (E2). The Project tab draws this map and highlights what each task read.</p></li>
         <li><h3>Plan the function, and ask before writing</h3><p>It states the function’s name, inputs with units, output and every assumption it had to make. If a choice would change the result, it asks you first (at most three questions, each with a suggested answer), because a misunderstood request is the most common way AI-written code goes wrong.</p></li>
         <li><h3>Write the code with a plain prompt</h3><p>Plain requests were best or tied; checklists and longer instructions added cost, not accuracy (E1, E3, E7). Your known-answer case is kept out of this prompt: when models saw one check, 9 of 20 answers tuned the code to it and failed at other scales (E10).</p></li>
         <li><h3>Write tests separately, and hold some back</h3><p>A second request writes tests from your description alone, never seeing the code: your own case, values worked out by hand, very different scales, laws that must always hold, and edge cases. Generating extra tests and iterating on them is the core of AlphaCodium and CodeT. About a quarter of these tests are held out: the AI that fixes the code never sees them, so it cannot tailor the code to them.</p></li>
@@ -209,6 +214,8 @@
         <li><h3>Review, but only trust findings a test confirms</h3><p>When models reviewed their own code, 2% of 337 complaints pointed at a real bug and 28% were wrong (E9). So every review finding must come with a test, the page runs it, and only findings whose test fails are shown as confirmed. Style comments are dropped, as in Anthropic’s review filters.</p></li>
         <li><h3>Measure how strong the checks are</h3><p>Passing weak checks proves little. The page plants one small mistake at a time in the final code (a + turned into −, a &lt; into &lt;=, a number nudged, an error check removed) and counts how many the checks notice. It lists the ones they miss, so you know where to add a case.</p></li>
       </ol>
+      <h3 class="section-sub">Explore an idea</h3>
+      <p class="panel-text">It searches OpenAlex, then judges whether the idea has been done, whether there is enough prior knowledge, and whether it is feasible, using only the papers found. It also says what kind of contribution the idea would be (higher, faster, stronger, cheaper or broader), compares the skills it needs with your background, and puts the closest papers side by side (method, data, finding, limitation, from their abstracts). A chart places every paper by year and citations, with lines where one cites another, so you can see whether the field is active and where your idea sits.</p>
       <h3 class="section-sub">Improve my code</h3>
       <p class="panel-text">To speed up or clean up code that already works, your original is the reference. One request writes test inputs, including empty, NaN, infinite, signed-zero and very large inputs, but never expected values: your original computes those. Another request writes the rewrite without seeing the inputs. Every fifth input is held out from the fixer. The page compares results, raised errors and whether inputs get changed in place, then times both versions alternately and claims a speed difference only when it is clearly larger than the timing noise.</p>
       <div class="scroll"><table class="study-table">
@@ -372,6 +379,8 @@ Check: &lt;paste the check&gt;. Fix the function; keep its name and inputs.</cod
         <li><a href="https://github.com/obra/superpowers">Superpowers</a>: a test is trusted only once it has been seen to fail; planted mistakes apply the same idea to finished code.</li>
         <li><a href="https://github.com/mattpocock/skills">Matt Pocock’s skills</a>: interview before building, because misalignment is the most common failure.</li>
         <li><a href="https://github.com/wanshuiyin/auto-claude-code-research-in-sleep">ARIS</a>: report that the checks passed, not that the method works.</li>
+        <li><a href="https://github.com/Graphify-Labs/graphify">Graphify</a>: a codebase graph built by parsing, without a model, with each link marked as seen in the code or inferred.</li>
+        <li><a href="https://github.com/HKUSTDial/Supervisor-Skills/blob/main/README.en.md">Supervisor-Skills</a>: idea evaluation by kind of contribution (higher, faster, stronger, cheaper, broader) and by the researcher’s capabilities; cross-comparison of related work with verified citations.</li>
       </ul>
     </div>
   </section>
@@ -562,18 +571,19 @@ Check: &lt;paste the check&gt;. Fix the function; keep its name and inputs.</cod
 </main>
 
 <footer><div class="foot"><p>Research Compass. Built for scientists who code with AI. <a href="https://github.com/Rewind-2004/ai-research-collaborate">Source and experiments on GitHub</a></p></div></footer>
-<script src="workbench.js?v=1bfc128032"></script>
-<script src="checks.js?v=1bfc128032"></script>
-<script src="ai.js?v=1bfc128032"></script>
-<script src="engine/llm.js?v=1bfc128032"></script>
-<script src="engine/prompts.js?v=1bfc128032"></script>
-<script src="engine/context.js?v=1bfc128032"></script>
-<script src="engine/runner.js?v=1bfc128032"></script>
-<script src="engine/pipeline.js?v=1bfc128032"></script>
-<script src="engine/ideas.js?v=1bfc128032"></script>
-<script src="engine/examples.js?v=1bfc128032"></script>
-<script src="review-ui.js?v=1bfc128032"></script>
-<script src="script.js?v=1bfc128032"></script>
-<script src="app.js?v=1bfc128032"></script>
+<script src="workbench.js?v=2528699b4c"></script>
+<script src="checks.js?v=2528699b4c"></script>
+<script src="ai.js?v=2528699b4c"></script>
+<script src="engine/llm.js?v=2528699b4c"></script>
+<script src="engine/prompts.js?v=2528699b4c"></script>
+<script src="engine/context.js?v=2528699b4c"></script>
+<script src="engine/runner.js?v=2528699b4c"></script>
+<script src="engine/pipeline.js?v=2528699b4c"></script>
+<script src="engine/graphview.js?v=2528699b4c"></script>
+<script src="engine/ideas.js?v=2528699b4c"></script>
+<script src="engine/examples.js?v=2528699b4c"></script>
+<script src="review-ui.js?v=2528699b4c"></script>
+<script src="script.js?v=2528699b4c"></script>
+<script src="app.js?v=2528699b4c"></script>
 </body>
 </html>

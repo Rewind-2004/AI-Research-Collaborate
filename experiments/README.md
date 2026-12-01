@@ -97,6 +97,8 @@ A, tau = fit_decay(df)
 assert abs(A - 5) < 1e-3 and abs(tau - 2) < 1e-3
 ```
 
+Keep this check out of your first prompt, and make it cover the range: if a parameter can vary by orders of magnitude, check more than one scale (E10; see [docs/results.md](../docs/results.md#e10-plan-review-on-scientific-tasks)).
+
 *Evidence.* Running the code and sending back the error was the best workflow on the small model (57.5% vs. 54% for the plain prompt). It fixed 4 wrong answers and broke none. The large model already passes the examples in the task 99% of the time. Its remaining bugs run without error and give a plausible wrong answer, so only *your own* test with a known answer catches them.
 
 ### 4. Fix with the exact error

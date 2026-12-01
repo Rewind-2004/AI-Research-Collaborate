@@ -32,7 +32,7 @@ The stage-based playbook supplies reusable checks and prompts for exploration, p
 | Milestone | Deliverable |
 | --- | --- |
 | First usable release | Workbench built on the four-step guide, in-browser format check, fix prompts, branching research map, stage checklists, runnable example and Markdown handoff (done) |
-| Evaluation | E1–E9 on public benchmarks (done); E10 scientific tasks, reference answers, evaluator and protocol (built, model runs pending) |
+| Evaluation | E1–E9 on public benchmarks (done); E10 scientific tasks, reference answers, evaluator and protocol (Gemma 4 26B run done; second model pending) |
 | Pilot report | Findings from the held-out tests and labmate handoffs, with recommendations linked to the evidence behind them (planned) |
 
 For a four-person team, proposed ownership is the workbench, scientific tasks and reference answers, controlled evaluation, and researcher pilot and playbook. The work builds on accessible practices for research computing and reproducible software. Caltech’s Schmidt Academy is a potential feedback channel and future campus home for the materials. [Wilson et al.](https://doi.org/10.1371/journal.pcbi.1005510) · [Taschuk and Wilson](https://doi.org/10.1371/journal.pcbi.1005412) · [Caltech Schmidt Academy](https://www.sase.caltech.edu/)

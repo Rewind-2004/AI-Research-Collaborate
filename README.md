@@ -11,7 +11,7 @@ These steps held up in nine controlled experiments. The full guide, with example
 
 1. **Ask plainly.** State the exact inputs, the output and the format you need. Extra instructions, checklists and reviewer roles added cost without adding accuracy.
 2. **Check the format automatically.** Valid Python, the requested function, no overwritten inputs. Re-ask once if the check fails.
-3. **Run it on one check you trust.** A hand calculation, synthetic data with a planted answer, or an invariant. This was the only practice that caught plausible wrong answers.
+3. **Run it on one check you trust.** A hand calculation, synthetic data with a planted answer, or an invariant. This was the only practice that caught plausible wrong answers. Keep the check out of the first prompt: in E10, stating it there led the model to fit that one example.
 4. **Fix with the exact error.** Paste the message, not a summary. After two failed fixes, read the code yourself.
 
 Two don'ts: don't ask the model to review its own code (in E9, 2% of a large model's 337 complaints pointed at a real bug), and don't compare prompts or models on one run (the same prompt moved 3–22 points between runs).
@@ -22,7 +22,7 @@ Open `index.html`, or run `python -m http.server 8000` in this directory and vis
 
 | Step | In the workbench |
 |---|---|
-| 1 | Fill in the task, your independent check and acceptance criteria. Copy the plain prompt into the assistant you already use. |
+| 1 | Fill in the task, your independent check and acceptance criteria. Copy the plain prompt (it leaves your check out) into the assistant you already use. |
 | 2 | Paste the reply. The in-browser format check ([`checks.js`](checks.js), a port of [`format_check.py`](experiments/src/format_check.py)) turns a problem into a re-ask prompt. |
 | 3 | Run your check yourself and record the outcome and the exact output on the research map. |
 | 4 | Select a failed result to get a fix prompt with its exact output. Download the branch as Markdown for a labmate. |

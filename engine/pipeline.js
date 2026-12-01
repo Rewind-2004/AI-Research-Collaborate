@@ -355,15 +355,19 @@
     let { code, tests } = state;
     let out = await run.runSuite(code, tests, state.runFiles, 'Run the tests');
 
-    // A test file that does not load is repaired once, then the run continues.
-    if (!out.load.ok && out.load.stage === 'tests') {
+    // A test file that does not load is repaired once (now, or as soon as the code itself loads), then the run continues.
+    let testRepairs = 0;
+    const repairTests = async () => {
+      if (out.load.ok || out.load.stage !== 'tests' || testRepairs >= 1) return;
+      testRepairs += 1;
       tests = await run.step('Repair the tests', async event => {
         const request = Prompts.tests({ task: input.task, project: input.project, spec: state.spec, knownCase: input.knownCase, dataNotes: state.dataNotes });
-        request.user += '\n\nYour previous tests could not run:\n' + out.load.error + '\nReturn corrected tests.';
+        request.user += '\n\nYour previous tests could not run:\n' + out.load.error + '\nReturn the complete corrected test file.';
         return LLM.extractCode(await run.ask(event, request));
       });
       out = await run.runSuite(code, tests, state.runFiles, 'Run the tests again');
-    }
+    };
+    await repairTests();
 
     // Held-out checks: chosen once, never shown to the fixer.
     const heldOut = new Set(chooseHeldOut(Object.keys(testSources(tests))));
@@ -437,6 +441,8 @@
     let round = 0;
     while (true) {
       run.aborted();
+      // The tests, not the code, could not be loaded (even after a repair): changing the code cannot help.
+      if (!out.load.ok && out.load.stage === 'tests') break;
       const loadError = out.load.ok ? '' : out.load.error;
       const { failing } = summarize(out.results);
       if (!loadError && !failing.length) break;
@@ -487,10 +493,13 @@
       if (!candidate) { rounds.push({ round, accepted: false, reason: 'format check failed' }); continue; }
       const next = await run.runSuite(candidate, tests, state.runFiles, `Run the tests after fix ${round}`);
       const { regressed, before, after } = await regressions(next);
-      const improved = (!out.load.ok && next.load.ok) || [...after].filter(n => !before.has(n)).length > 0;
-      if (next.load.ok && !regressed.length && improved) {
+      // A fix that makes the code import is progress even if the tests then fail to load: that is the tests' turn to be repaired.
+      const nowImports = !out.load.ok && out.load.stage === 'code' && !next.load.ok && next.load.stage === 'tests';
+      const improved = (!out.load.ok && next.load.ok) || nowImports || [...after].filter(n => !before.has(n)).length > 0;
+      if ((next.load.ok && !regressed.length && improved) || nowImports) {
         rounds.push({ round, accepted: true, fixed: [...after].filter(n => !before.has(n)) });
         code = candidate; out = next; dropBroken();
+        await repairTests();
       } else {
         rounds.push({ round, accepted: false, reason: regressed.length ? 'it broke ' + regressed.map(readable).join(', ') : 'it fixed nothing', code: candidate });
         run.emit({ label: `Kept the previous version`, status: 'warn', detail: 'The fix was rejected because ' + rounds.at(-1).reason + '.' });
@@ -584,6 +593,7 @@
       status, code, tests, depth: depth.label, rounds, removed, unsure, findings, initial, strength,
       heldOut: [...heldOut].filter(n => out.results.some(r => r.name === n)),
       loadError: out.load.ok ? '' : out.load.error,
+      loadStage: out.load.ok ? '' : out.load.stage,
       results: out.results.map(r => ({ ...r, kind: kindOf(r.name), label: KIND_LABEL[kindOf(r.name)], title: readable(r.name), source: sources[r.name], heldOut: heldOut.has(r.name) })),
       openQuestions: openQuestions(tests),
     };
@@ -622,7 +632,9 @@
       // Checks both versions fail with exactly the same result: evidence (not proof) that the test, not the code, is off.
       if (a.load.ok && b.load.ok) twin = new Set(a.results.filter(r => FAILING.has(r.status) && b.results.some(x => x.name === r.name && x.status === r.status && x.message === r.message)).map(r => r.name));
       code = pb > pa ? second : first;
-      run.emit({ label: 'Compare the two versions', status: 'done', detail: `Version 1 passed ${Math.max(pa, 0)}, version 2 passed ${Math.max(pb, 0)}; they agreed on ${same} of ${agreement.total} checks. Kept version ${pb > pa ? 2 : 1}.` });
+      run.emit({ label: 'Compare the two versions', status: agreement.total ? 'done' : 'warn', detail: agreement.total
+        ? `Version 1 passed ${Math.max(pa, 0)}, version 2 passed ${Math.max(pb, 0)}; they agreed on ${same} of ${agreement.total} checks. Kept version ${pb > pa ? 2 : 1}.`
+        : 'No checks could run on either version, so they could not be compared. Kept version 1.' });
     }
     const result = await verify(run, input, { spec, code, tests, twin, runFiles: ctx.runFiles, context: ctx.context, dataNotes: ctx.dataNotes });
     return { mode: 'write', input, spec, context: ctx.chosen, agreement, ...result, usage: run.usage, events: run.events };

@@ -511,7 +511,7 @@
     const total = result.results.length;
     const passed = result.results.filter(r => r.status === 'pass').length;
     if (result.notice) return { cls: result.script && result.script.ok ? 'attention' : 'failed', line: result.script && result.script.ok ? 'Your script ran, but it has nothing to test' : 'Your script stopped with an error' };
-    if (result.loadError) return { cls: 'failed', line: 'The code could not run' };
+    if (result.loadError) return { cls: 'failed', line: result.loadStage === 'tests' ? 'The AI-written tests could not run' : 'The code could not run' };
     if (!total) return { cls: 'failed', line: 'No checks could run' };
     const decisions = (result.unsure || []).length + (result.findings || []).filter(f => f.verified === 'confirmed' && !f.fixed).length + result.results.filter(r => r.status === 'flaky').length;
     const tail = decisions ? `${plural(decisions, 'item needs', 'items need')} your decision, below.` : '';
@@ -562,7 +562,9 @@
       out.push(section('What happened', el('p', { text: result.notice }), el('pre', { class: 'raw', text: (result.script.stdout || '') + (result.script.error ? '\n' + result.script.error : '') || '(no output)' })));
       return out;
     }
-    if (result.loadError) out.push(section('The error', el('pre', { class: 'raw', text: result.loadError })));
+    if (result.loadError) out.push(section('The error',
+      result.loadStage === 'tests' ? el('p', { text: 'The code below loaded, but the tests the AI wrote for it could not be read, even after one repair. Nothing has been checked yet. Run again, or choose a stronger model in the API tab.' }) : null,
+      el('pre', { class: 'raw', text: result.loadError })));
 
     // Code first.
     const name = (result.spec && result.spec.function) || 'solution';
@@ -612,9 +614,10 @@
         el('div', {},
           el('p', {}, el('span', { class: 'chk-kind', text: r.label }), ' ', el('span', { text: r.title }), r.heldOut ? el('span', { class: 'tag', title: 'Never shown to the AI that fixed the code', text: 'held out' }) : null, el('span', { class: 'sr-only', text: ' — ' + r.status })),
           r.status !== 'pass' ? el('p', { class: 'chk-msg', text: r.message.split('\n').slice(-3).join('\n') }) : null,
+          r.status === 'pass' && r.note ? el('p', { class: 'note', text: 'Passed: the test ' + r.note + '.' }) : null,
           r.source ? details('Test code', el('pre', { class: 'raw', text: r.source })) : null)));
     }
-    out.push(section(`Checks it was run on (${result.results.filter(r => r.status === 'pass').length} of ${result.results.length} passed)`, checkList,
+    if (result.results.length) out.push(section(`Checks it was run on (${result.results.filter(r => r.status === 'pass').length} of ${result.results.length} passed)`, checkList,
       el('p', { class: 'honest', text: 'Passing these checks shows the code does what they test. It does not show that the method is right for your research: that judgement stays with you.' }),
       el('div', { class: 'row' }, downloadButton('test_solution.py', () => testsFile(result), 'Download the tests'))));
     const strong = strengthSection(result.strength, 'The checks');
@@ -630,7 +633,7 @@
       out.push(details(`${plural(unconfirmed.length, 'review suggestion')} not confirmed by a test (hidden)`, el('p', { class: 'note', text: 'Each suggestion came with a test meant to fail if the problem were real. These tests passed or could not run, so the suggestions are probably wrong. They are listed for completeness.' }),
         el('ul', { class: 'confirm' }, ...unconfirmed.map(f => el('li', {}, el('strong', { text: f.title + '. ' }), (f.note || f.why || '') + ` (${f.verified})`)))));
     }
-    if (result.agreement) out.push(el('p', { class: 'note', text: `Two versions were written independently: version 1 passed ${Math.max(result.agreement.first, 0)} and version 2 passed ${Math.max(result.agreement.second, 0)} of ${result.agreement.total} checks; they agreed on ${result.agreement.same}.` }));
+    if (result.agreement && result.agreement.total) out.push(el('p', { class: 'note', text: `Two versions were written independently: version 1 passed ${Math.max(result.agreement.first, 0)} and version 2 passed ${Math.max(result.agreement.second, 0)} of ${result.agreement.total} checks; they agreed on ${result.agreement.same}.` }));
     if (result.context && result.context.length) out.push(projectFilesNote(result));
     return out;
   }

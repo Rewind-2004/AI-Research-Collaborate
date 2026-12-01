@@ -105,5 +105,15 @@ The same results on these inputs show the rewrite behaves like the original on t
   helpers. The runner accepts `pytest.raises`, `pytest.approx` and `pytest.mark`, reports the two
   sides of a failing bare `assert` (`got X, expected Y`), and repairs a test that misspells the
   function's name when Python suggests the right one.
+- A test that compares floats with `==` (or `check_equal`) passes when the two values differ only
+  by floating-point rounding (relative 1e-12, so 3.0000000000000004 equals 3.0); the result notes
+  it. A different container type (list vs tuple) or a tiny value against zero still fails. The
+  fixer is told never to round results to pass a check: in one run it added
+  `np.round(x, 15)`, which would turn values below 1e-15 into zero.
+- The test file is checked for syntax before the code is imported, and the packages a run needs
+  are found in each source separately. In one Deep run a syntax error in the AI tests made the
+  package scan see nothing, numpy was not loaded, and correct code was reported as "could not
+  run". A test file that does not load is repaired once; if it still does not load, the run stops
+  without changing the code.
 - Packages that Pyodide does not ship cannot be imported in the browser.
 - Feasibility judgements are opinions grounded in a small literature sample, not a full review.

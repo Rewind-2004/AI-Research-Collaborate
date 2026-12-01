@@ -425,3 +425,79 @@ test('deep mode tells the checker when both independent versions gave the same r
   assert.match(model.seen.find(s => s.step === 'judge').user, /Two versions of the code, written separately from the request, both gave exactly this result/);
   assert.equal(result.status, 'passed');
 });
+
+/* A broken test file must not hide or be blamed on the code (second round of real-model runs). */
+test('package detection reads each source on its own, so one broken test file cannot hide numpy', () => {
+  const src = require('node:fs').readFileSync(require('node:path').join(__dirname, '..', 'engine', 'runner-worker.js'), 'utf8');
+  const importLines = new Function(src.match(/function importLines[\s\S]*?\n}\n/)[0] + '; return importLines;')();
+  const code = 'import numpy as np\nfrom scipy.optimize import curve_fit\ndef f(x):\n    return np.sum(x)';
+  const brokenTests = 'import pytest\ndef test_a(:\n    import pandas as pd, os.path\n    from . import local\n';
+  assert.deepEqual(importLines([code, brokenTests]).split('\n').sort(), ['import numpy', 'import os', 'import pandas', 'import scipy']);
+});
+
+test('a test file with a syntax error is repaired first, then the code is fixed', async () => {
+  const model = scriptedModel({
+    spec: [F2K_SPEC],
+    code: [fence('import not_a_real_module\n' + F2K)],
+    tests: [fence('def test_known_freezing():\n    check_close(f_to_k([32])[0], 273.15)\n\ndef test_hand_body(:\n    pass'),
+      fence('def test_known_freezing():\n    check_close(f_to_k([32])[0], 273.15)\n\ndef test_hand_body():\n    check_close(f_to_k([98.6])[0], 310.15)')],
+    fix: [fence(F2K)],
+    review: [JSON.stringify({ findings: [] })],
+  });
+  const events = [];
+  const result = await Pipeline.writeCode({ task: 'Convert Fahrenheit to Kelvin.', knownCase: '32 F is 273.15 K', depth: 'standard' }, { config: {}, llm: model, runner: nodeRunner(), onEvent: e => events.push(e.label + ': ' + (e.detail || '')) });
+  assert.ok(events.some(e => e.startsWith('Repair the tests')), events.join('\n'));
+  assert.match(model.seen.filter(s => s.step === 'tests')[1].user, /syntax error/);
+  assert.match(model.seen.find(s => s.step === 'fix').user, /No module named 'not_a_real_module'/);
+  assert.equal(result.status, 'passed');
+  assert.equal(result.code.trim(), F2K);
+});
+
+test('a fix that makes the code import is kept even when the tests then fail to load; the tests are repaired next', async () => {
+  const model = scriptedModel({
+    spec: [F2K_SPEC],
+    code: [fence('import not_a_real_module\n' + F2K)],
+    tests: [fence('BASE = undefined_constant\n\ndef test_known_freezing():\n    check_close(f_to_k([32])[0], 273.15)'),
+      fence('def test_known_freezing():\n    check_close(f_to_k([32])[0], 273.15)')],
+    fix: [fence(F2K)],
+    review: [JSON.stringify({ findings: [] })],
+  });
+  const result = await Pipeline.writeCode({ task: 'Convert Fahrenheit to Kelvin.', knownCase: '32 F is 273.15 K', depth: 'standard' }, { config: {}, llm: model, runner: nodeRunner() });
+  assert.equal(result.rounds[0].accepted, true);
+  assert.equal(result.status, 'passed');
+  assert.equal(result.code.trim(), F2K);
+});
+
+test('tests that still cannot load after a repair stop the run without spending fixes on the code', async () => {
+  const broken = fence('def test_known_freezing(:\n    pass');
+  const model = scriptedModel({ spec: [F2K_SPEC], code: [fence(F2K)], tests: [broken, broken], review: [JSON.stringify({ findings: [] })] });
+  const result = await Pipeline.writeCode({ task: 'Convert Fahrenheit to Kelvin.', depth: 'standard' }, { config: {}, llm: model, runner: nodeRunner() });
+  assert.equal(result.status, 'failed');
+  assert.equal(result.loadStage, 'tests');
+  assert.match(result.loadError, /syntax error/);
+  assert.ok(!model.seen.some(s => s.step === 'fix'), 'the code is not "fixed" for the tests\' mistake');
+});
+
+test('exact float comparisons that differ only by rounding pass with a note; real differences still fail', async () => {
+  const runner = nodeRunner();
+  const out = await runner.suite({ code: 'def add(a, b):\n    return a + b\n\ndef pair():\n    return [1.0, 2.0]', files: {}, tests: [
+    'def test_hand_rounding():\n    assert add(0.1, 0.2) == 0.3',
+    'def test_hand_helper():\n    check_equal(add(0.1, 0.2), 0.3)',
+    'def test_hand_real():\n    assert add(0.1, 0.2) == 0.31',
+    'def test_hand_type():\n    assert pair() == (1.0, 2.0)',
+    'def test_hand_tiny():\n    assert add(1e-20, 0.0) == 0.0',
+  ].join('\n\n') });
+  const by = Object.fromEntries(out.results.map(r => [r.name, r]));
+  assert.equal(by.test_hand_rounding.status, 'pass');
+  assert.match(by.test_hand_rounding.note, /floating-point rounding \(0\.30000000000000004 vs 0\.3\)/);
+  assert.equal(by.test_hand_helper.status, 'pass');
+  assert.equal(by.test_hand_real.status, 'fail');
+  assert.equal(by.test_hand_type.status, 'fail');
+  assert.match(by.test_hand_type.message, /\(list\), expected \(1\.0, 2\.0\) \(tuple\)/);
+  assert.equal(by.test_hand_tiny.status, 'fail', 'a tiny value is not rounding noise around zero');
+});
+
+test('the fixer is told never to round results to make a check pass', () => {
+  const req = require('../engine/prompts.js').fix({ task: 't', spec: JSON.parse(F2K_SPEC), codeText: F2K, failures: [], loadError: '', rejected: [], hidden: [] });
+  assert.match(req.user, /Never round or truncate results to make a check pass/);
+});

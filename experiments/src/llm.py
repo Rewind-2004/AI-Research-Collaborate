@@ -18,6 +18,7 @@
 """
 import os
 import random
+import re
 import threading
 import time
 from pathlib import Path
@@ -263,4 +264,6 @@ def chat(model: str, user: str, seed: int = 0, temperature: float = 0.2,
         r.raise_for_status()
         j = r.json()
         text, tin, tout = j["message"]["content"], j.get("prompt_eval_count", 0), j.get("eval_count", 0)
+    # Thinking models (Qwen3, DeepSeek-R1, ...) may put their reasoning inline; keep only the answer.
+    text = re.sub(r"<think>.*?(</think>|$)", "", text, flags=re.S).strip()
     return {"text": text, "in_tokens": tin, "out_tokens": tout, "seconds": time.time() - t0}

@@ -43,6 +43,7 @@ DEFAULT_MODEL = "qwen2.5-coder:7b"
 SEEDS = [0, 1, 2, 3, 4]      # E8: one run is not enough to rank workflows
 WORKFLOWS = ["A", "P", "T", "TP", "D"]
 MAX_ROUNDS = 2
+MAX_TOKENS = 8000            # per call; non-thinking models stop long before this
 FORMAT = ("Write the complete Python function, including its imports. "
           "Return only the final code in one ```python block.")
 
@@ -131,8 +132,8 @@ def ask(model, task, kind, prompt, seed):
     if model.startswith("mock-"):
         return mock_reply(model, task, kind, prompt)
     from llm import chat              # imported lazily so --validate and dry runs need no API client
-    return chat(model, prompt, seed=seed, temperature=TEMPERATURE,
-                max_tokens=1500 if kind == "review" else 1024)
+    # Generous output budget: thinking models spend tokens on hidden or inline reasoning first.
+    return chat(model, prompt, seed=seed, temperature=TEMPERATURE, max_tokens=MAX_TOKENS)
 
 
 def mock_reply(model, task, kind, prompt):

@@ -175,8 +175,13 @@ def _python(program, timeout):
 
 
 def run_check(task, code, timeout=20):
-    """Guide step 3: run the researcher's own check. Returns '' or the exact error message."""
-    p = _python(f"{code}\n\n{task['check']}\n", timeout)
+    """Guide step 3: run the researcher's own check. Returns '' or the exact error message.
+    The candidate is loaded as a module, exactly as in grade(), so an `if __name__ == "__main__":`
+    demo at the end of the answer does not run and cannot fail the check."""
+    program = (f"CODE = {code!r}\nCHECK = {task['check']!r}\nns = {{'__name__': 'candidate'}}\n"
+               "exec(compile(CODE, 'candidate.py', 'exec'), ns)\n"
+               "exec(compile(CHECK, 'check.py', 'exec'), ns)\n")
+    p = _python(program, timeout)
     if p is None:
         return f"The check did not finish within {timeout} seconds."
     if p.returncode == 0:

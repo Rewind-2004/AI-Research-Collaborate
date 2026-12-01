@@ -3,9 +3,10 @@
 Usage: python tools/real_model_run.py <out.json> <quick|standard|deep> <case.json>
 
 The case file gives "mode_label" ("Write code", "Check my code", ...), "task", and optionally
-"known" and "code". The page is driven with Playwright in headless Chrome; the saved JSON holds
-the verdict, the steps, the final code and every prompt and reply. Answers to ask-first
-questions keep their suggested defaults. Results of these runs: docs/real-model-runs.md.
+"known", "code" and "tol" (Improve my code: exact, 1e-12, 1e-9 or 1e-6). The page is driven
+with Playwright in headless Chrome; the saved JSON holds the verdict, the steps, the final code
+and every prompt and reply. Answers to ask-first questions keep their suggested defaults.
+Results of these runs: docs/real-model-runs.md.
 
 Environment: COMPASS_SITE (default: the published site), COMPASS_CHROME (a Chrome executable;
 default: Playwright's own Chromium), OLLAMA_MODEL (default gemma4:26b). Against a local copy
@@ -65,7 +66,10 @@ with sync_playwright() as p:
         page.locator("#q-code").fill(case["code"])
     page.locator("#q-depth").select_option(depth)
     page.locator("#q-task").fill(case["task"])
-    page.locator("#q-known").fill(case.get("known", ""))
+    if case.get("known"):
+        page.locator("#q-known").fill(case["known"])
+    if case.get("tol"):
+        page.locator("#q-tol").select_option(case["tol"])  # Improve my code: how close the results must be
     start = time.time()
     page.locator("#run").click()
     log("started", depth)

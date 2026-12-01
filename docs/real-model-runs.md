@@ -29,7 +29,7 @@ python tools/real_model_run.py out.json standard docs/runs/2026-12-01/case-check
 |---|---|---|---|---|
 | Write code (Deep) | 3 | All correct, every check passed | None | — |
 | Check my code | 9 | The bug was always found and the final formula always right | Correct tests removed as "wrong"; a fix snapped results to 0; a broken `with check_raises` test; a wrong relation test left failing | #22, #23 |
-| Improve my code | 0 | Not tested yet | | |
+| Improve my code | 4 | After the fix, both examples come out right: a change in behaviour is caught and heavy memory use is flagged | Malformed inputs counted as "same"; timing at the wrong size; memory use not reported | #25 |
 | Explore an idea | 0 | Not tested yet | | |
 | Project map, literature map (#17) | 0 | Not tested yet | | |
 
@@ -112,11 +112,51 @@ Still open: the planner sometimes asks a question the request already answers (f
 whether degrees should be converted), but the default it offers is now right, so results are not
 affected.
 
+## Improve my code: two rewrites (Standard)
+
+- **count_close_pairs** ([case](runs/2026-12-01/case-improve-pairs.json)): a double loop over
+  all pairs of 2-D points; goal "Make it fast enough for 5000 points", results must be exactly
+  equal. The original takes 2.1 s for 5000 points in CPython.
+- **normalize** ([case](runs/2026-12-01/case-improve-normalize.json)): divide every value by the
+  largest; goal "Vectorize it with numpy", default tolerance (1e-9). The original raises
+  `ZeroDivisionError` for all-zero input and `ValueError` for an empty list.
+
+| Run | Site (version) | Example | Verdict | Inputs really compared | Timed on | Speed | Peak memory (original → new) | Planted mistakes caught |
+|---|---|---|---|---|---|---|---|---|
+| [1](runs/2026-12-01/improve-pairs-1-before.json) | live (`1418ddf9b5`, after #23) | count_close_pairs | Same on all 22 inputs | 22 | **3500 points** | 6.2× faster | not measured (1 GB at 5000 points when run by hand) | 10/10 |
+| [1](runs/2026-12-01/improve-normalize-1-before.json) | live (`1418ddf9b5`) | normalize | **Same on all 17 inputs** | **2** (15 could not call the function) | 1,000,000 values | 1.2× slower | not measured | **1/1** |
+| [2](runs/2026-12-01/improve-pairs-2-fix.json) | local (`e8a8e3dcc8`, #25) | count_close_pairs | Same on all 18 inputs; **memory warning** | 18 | **5000 points** | 2.7× faster (noise 63%) | **1 MB → 1.0 GB** | 10/10 |
+| [2](runs/2026-12-01/improve-normalize-2-fix.json) | local (`e8a8e3dcc8`) | normalize | **Different on 1 of 19: all zeros** | 19 | 2,000,000 values | no clear difference | 49 MB → 81 MB | not measured (results differ) |
+
+Independent check: both count_close_pairs rewrites give the original's count exactly (93,608 pairs
+for 5000 random points in a 1000 × 1000 square with cutoff 50); their peak memory, measured by hand,
+is 490 MB at 3500 points, 1 GB at 5000 and 4 GB at 10,000. Both normalize rewrites return a list,
+like the original, and return `[nan, nan, nan]` for all-zero input where the original raises.
+
+### What went wrong, and what changed (#25)
+
+1. **Malformed inputs were counted as "same"** (run 1, normalize). The input writer wrote
+   `{"args": [1, 2, 3, 4, 5]}`, which calls `normalize(1, 2, 3, 4, 5)`. For 15 of the 17 inputs both
+   versions raised the same `TypeError` before running a line, and the page reported "Same results
+   on all 17 inputs" and "caught 1 of 1 planted mistakes". The one real change, `ZeroDivisionError`
+   becoming `nan` for all-zero input, went unnoticed. **Now:** an input that neither version can
+   even be called with is marked as not compared and never counts as the same; such inputs go back
+   to the input writer once with Python's error (for example `normalize() takes 1 positional
+   argument but 3 were given`); the prompt shows how to pass a single list. In run 2 the inputs
+   were right first time and the all-zero difference was reported.
+2. **Timing at the wrong size, and no word about memory** (run 1, count_close_pairs). The input
+   writer chose 3500 points for timing although the goal says 5000, and the rewrite builds an
+   n × n distance matrix: about 1 GB at 5000 points, in a browser that gives Pyodide a few GB at
+   most. **Now:** timing uses the size the goal names, the speed table shows the peak memory of one
+   call of each version, and a rewrite that needs over 200 MB and more than twice the original's
+   memory gets a warning and an "attention" verdict. In run 2 timing used 5000 points and the
+   warning appeared.
+
+Note: the 6.2× and 2.7× speed-ups are not comparable: run 1 was timed on 3500 points, run 2 on
+5000 points, where the 1 GB matrix makes the rewrite slower in the browser (and the timing noisy).
+
 ## Not tested yet
 
-- **Improve my code:** an O(n^2) `count_close_pairs` (5000 points, Exactly equal) and a
-  `normalize` rewritten with numpy (all-zero input: division error in the original, nan in numpy;
-  the return type changes from list to array).
 - **Explore an idea:** radon-220 half-life with a Geiger counter (undergraduate physics); a
   polynomial-time travelling salesman algorithm by reinforcement learning (should warn: P vs NP);
   early ageing of lithium batteries from public charging curves (mathematics master's student).

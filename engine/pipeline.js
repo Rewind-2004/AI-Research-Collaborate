@@ -755,6 +755,9 @@
   /* Improve my code: rewrite for speed or clarity, with the original as the reference. Inputs are
      written by one request (which never writes expected values) and the rewrite by another (which
      never sees the inputs). Every fifth input is held out: the fixer sees only its label. */
+  const MEMORY_WARN = 200e6;  // bytes at the peak of one call
+  const megabytes = b => b >= 1e9 ? (b / 1e9).toFixed(1) + ' GB' : Math.max(1, Math.round(b / 1e6)) + ' MB';
+
   async function improveCodeFlow(input, deps) {
     const run = createRun(deps);
     const depth = DEPTH[input.depth] || DEPTH.standard;
@@ -784,7 +787,7 @@
 
     const writeCases = (extra) => run.step(extra ? 'Repair the inputs' : 'Write inputs to compare on', async event => {
       const request = Prompts.cases({ codeText: original, spec, goal, dataNotes: ctx.dataNotes });
-      if (extra) request.user += '\n\nYour previous inputs could not be built:\n' + extra + '\nReturn corrected code.';
+      if (extra) request.user += '\n\nYour previous inputs did not work:\n' + extra + '\nReturn corrected code.';
       const src = LLM.extractCode(await run.ask(event, request));
       if (!/def\s+cases\s*\(/.test(src)) throw new Error('The model did not write a cases() function. Try again or use a stronger model.');
       event.detail = 'Expected results will come from your original code, not from the AI';
@@ -811,15 +814,25 @@
         event.status = 'failed';
         event.detail = { original: 'Your original code could not be loaded', code: 'The rewrite could not be loaded', cases: 'The inputs could not be built' }[out.load.stage];
       } else {
-        const same = out.results.filter(r => r.status === 'match').length;
-        event.detail = `Same result on ${same} of ${out.results.length} inputs`;
-        if (same < out.results.length) event.status = 'warn';
+        const ran = out.results.filter(r => r.status !== 'uncallable');
+        const same = ran.filter(r => r.status === 'match').length;
+        const skipped = out.results.length - ran.length;
+        event.detail = `Same result on ${same} of ${ran.length} inputs` + (skipped ? `; ${plural(skipped, 'input')} could not call the function at all` : '');
+        if (same < ran.length || skipped) event.status = 'warn';
       }
       return out;
     });
     let out = await compare(code, 'Compare with your original');
     if (!out.load.ok && out.load.stage === 'cases') {
       cases = await writeCases(out.load.error);
+      out = await compare(code, 'Compare again');
+    }
+    // Inputs that neither version could even be called with (wrong number or kind of arguments) test
+    // nothing. They are sent back once, with Python's own error, and never count as "same".
+    const uncallable = r => r.load.ok ? r.results.filter(x => x.status === 'uncallable') : [];
+    if (uncallable(out).length) {
+      const list = uncallable(out).slice(0, 6).map(x => `- ${x.label}: ${x.detail}`).join('\n');
+      cases = await writeCases(`${plural(uncallable(out).length, 'input')} could not call the function at all:\n${list}\nRemember that "args" is the list of positional arguments.`);
       out = await compare(code, 'Compare again');
     }
     if (!out.load.ok && out.load.stage !== 'code') {
@@ -832,7 +845,7 @@
     let round = 0;
     while (true) {
       const loadError = out.load.ok ? '' : out.load.error;
-      const bad = out.results.filter(r => r.status !== 'match');
+      const bad = out.results.filter(r => r.status !== 'match' && r.status !== 'uncallable');
       if (!loadError && !bad.length) break;
       if (round >= depth.fixRounds) break;
       round += 1;
@@ -861,7 +874,9 @@
       }
     }
 
-    const allSame = out.load.ok && out.results.every(r => r.status === 'match');
+    const compared = out.load.ok ? out.results.filter(r => r.status !== 'uncallable') : [];
+    const notCalled = out.load.ok ? out.results.length - compared.length : 0;
+    const allSame = out.load.ok && compared.length > 0 && compared.every(r => r.status === 'match');
     let speed = null;
     if (out.load.ok) {
       speed = await run.step('Measure speed', async event => {
@@ -870,10 +885,12 @@
         // original runs is the noise. Claim a difference only beyond max(1.5 x noise, 15%).
         const i = out.load.timing;
         const runs = { original: [], new: [] };
+        const peak = { original: 0, new: 0 };
         for (const which of ['original', 'new', 'original', 'new', 'original']) {
           const t = await deps.runner.timing(which, i);
           if (!t) { event.status = 'warn'; event.detail = 'Timing stopped: a version took too long'; return null; }
           runs[which].push(t.per_call);
+          peak[which] = Math.max(peak[which], t.peak_bytes || 0);
         }
         const median = xs => [...xs].sort((a, b) => a - b)[Math.floor(xs.length / 2)];
         const orig = median(runs.original);
@@ -884,7 +901,11 @@
         const verdict = speedup > 1 + band ? 'faster' : speedup < 1 / (1 + band) ? 'slower' : 'same';
         const fmt = x => x >= 10 ? x.toFixed(0) : x.toFixed(1);
         event.detail = verdict === 'faster' ? `About ${fmt(speedup)}× faster` : verdict === 'slower' ? `About ${fmt(1 / speedup)}× slower` : 'No clear difference in speed';
-        return { original: orig, originalRuns: runs.original, newRuns: runs.new, new: fresh, speedup, noise, band, verdict, input: out.load.labels[i] };
+        // A vectorized rewrite can be faster by holding far more in memory (real run: an n x n distance
+        // matrix, 1 GB at 5000 points). Browsers give Pyodide a few GB at most, so say so.
+        const memoryHeavy = peak.new > MEMORY_WARN && peak.new > 2 * peak.original;
+        if (memoryHeavy) { event.detail += `, but it needs about ${megabytes(peak.new)} of memory (the original ${megabytes(peak.original)})`; event.status = 'warn'; }
+        return { original: orig, originalRuns: runs.original, newRuns: runs.new, new: fresh, speedup, noise, band, verdict, input: out.load.labels[i], peakOriginal: peak.original, peakNew: peak.new, memoryHeavy };
       });
     }
     let strength = null;
@@ -897,9 +918,9 @@
       });
     }
     const notSpeedy = speedWanted && speed && speed.verdict !== 'faster';
-    const status = !out.load.ok ? 'failed' : (!allSame || notSpeedy || weak(strength)) ? 'attention' : 'passed';
+    const status = !out.load.ok || !compared.length ? 'failed' : (!allSame || notCalled || notSpeedy || weak(strength) || (speed && speed.memoryHeavy)) ? 'attention' : 'passed';
     const notes = [...new Set(out.results.map(r => r.note).filter(Boolean))];
-    return { ...base, spec, cases, code, status, speed, strength, notes, rounds, initial,
+    return { ...base, spec, cases, code, status, speed, strength, notes, rounds, initial, notCalled,
       loadError: out.load.ok ? '' : out.load.error,
       comparison: out.results.map(r => ({ ...r, held: held(r.i) })),
       context: ctx.chosen, usage: run.usage, events: run.events };

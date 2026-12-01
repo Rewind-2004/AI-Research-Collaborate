@@ -649,22 +649,29 @@
       el('a', { href: '#project', text: 'See them on the project map' }));
   }
 
+  const megabytes = b => b >= 1e9 ? (b / 1e9).toFixed(1) + ' GB' : Math.max(1, Math.round(b / 1e6)) + ' MB';
+
   function renderImprove(result) {
     const out = [];
-    const cmp = result.comparison || [];
+    const all = result.comparison || [];
+    const cmp = all.filter(c => c.status !== 'uncallable');  // inputs that could not call the function test nothing
+    const skipped = all.filter(c => c.status === 'uncallable');
     const same = cmp.filter(c => c.status === 'match').length;
     const fmt = x => x >= 10 ? x.toFixed(0) : x.toFixed(1);
     let line, cls = result.status === 'passed' ? 'passed' : result.status === 'failed' ? 'failed' : 'attention';
     let alert = '';
     if (result.notice) line = 'Nothing to compare yet';
     else if (result.loadError) line = 'The rewrite could not run';
-    else if (same === cmp.length) line = `Same results as your original on all ${plural(cmp.length, 'input')}`;
+    else if (!cmp.length && skipped.length) { line = 'None of the inputs could call your function'; alert = 'Nothing was compared. Try again, or use a stronger model to write the inputs.'; }
+    else if (same === cmp.length) line = `Same results as your original on all ${plural(cmp.length, 'input')}` + (skipped.length ? ' that could run' : '');
     else { line = `Different results on ${cmp.length - same} of ${plural(cmp.length, 'input')}`; alert = 'Keep using your original until the differences below are resolved.'; }
     const sp = result.speed;
-    if (sp && same === cmp.length) {
+    if (sp && cmp.length && same === cmp.length) {
       const said = sp.verdict === 'faster' ? `About ${fmt(sp.speedup)}× faster in your browser.` : sp.verdict === 'slower' ? `About ${fmt(1 / sp.speedup)}× slower in your browser.` : 'No clear difference in speed.';
       alert = result.speedWanted && sp.verdict !== 'faster' ? said + ' Same results, but not faster: keep your original.' : said;
     }
+    if (sp && sp.memoryHeavy) alert += ` It needs about ${megabytes(sp.peakNew)} of memory at its peak (your original: ${megabytes(sp.peakOriginal)}), so much larger inputs may run out of memory in the browser.`;
+    if (skipped.length && cmp.length) alert += ` ${plural(skipped.length, 'input')} could not call the function at all, so ${skipped.length === 1 ? 'it was' : 'they were'} not compared.`;
     if (weak(result.strength)) alert += ' The comparison inputs are weak (see below).';
     const facts = [];
     const accepted = (result.rounds || []).filter(r => r.accepted).length;
@@ -695,6 +702,8 @@
     out.push(codeBox);
 
     const different = cmp.filter(c => c.status !== 'match');
+    if (skipped.length) out.push(details(`${plural(skipped.length, 'input')} not compared`, el('p', { text: 'Neither version could be called with these arguments, so they say nothing about the rewrite.' }),
+      el('ul', { class: 'confirm' }, ...skipped.map(c => el('li', {}, el('strong', { text: c.label + '. ' }), c.detail, details('The input', el('pre', { class: 'raw', text: c.args })))))));
     if (different.length) out.push(section('Where the results differ', el('ul', { class: 'confirm' }, ...different.map(c => el('li', {}, el('strong', { text: c.label + '. ' }), c.held ? el('span', { class: 'tag', text: 'held out' }) : null, ' ', c.detail, details('The input', el('pre', { class: 'raw', text: c.args })))))));
     if ((result.notes || []).length) out.push(section('Check before you switch', el('ul', { class: 'confirm' }, ...result.notes.map(n => el('li', { text: 'The new version ' + n + '. Code that uses the result may need to handle that.' })))));
     if (sp) {
@@ -702,7 +711,8 @@
       out.push(section('Speed', el('table', { class: 'speed' }, el('tbody', {},
         el('tr', {}, el('th', { scope: 'row', text: 'Your original' }), el('td', { text: t(sp.original) + ' per call' }), el('td', { class: 'note', text: `${sp.originalRuns.length} runs: ${sp.originalRuns.map(t).join(', ')}` })),
         el('tr', {}, el('th', { scope: 'row', text: 'New version' }), el('td', { text: t(sp.new) + ' per call' }), el('td', {})),
-        el('tr', {}, el('th', { scope: 'row', text: 'Speed-up' }), el('td', { text: fmt(sp.speedup) + '×' }), el('td', { class: 'note', text: `timing noise about ${Math.round(sp.noise * 100)}%` })))),
+        el('tr', {}, el('th', { scope: 'row', text: 'Speed-up' }), el('td', { text: fmt(sp.speedup) + '×' }), el('td', { class: 'note', text: `timing noise about ${Math.round(sp.noise * 100)}%` })),
+        sp.peakNew ? el('tr', {}, el('th', { scope: 'row', text: 'Peak memory' }), el('td', { text: `${megabytes(sp.peakOriginal)} → ${megabytes(sp.peakNew)}` }), el('td', { class: 'note', text: 'one call, original → new version' })) : null)),
         el('p', { class: 'note', text: `Timed on “${sp.input}”, in your browser with Pyodide, alternating the two versions. A difference is claimed only if it is larger than ${Math.round((sp.band || 0.15) * 100)}% (the measured noise, with a 15% minimum). Native Python speeds differ in size, usually not in direction.` })));
     }
     const list = el('ul', { class: 'checks' }, ...cmp.map(c => el('li', { class: 'chk chk-' + (c.status === 'match' ? 'pass' : 'fail') },

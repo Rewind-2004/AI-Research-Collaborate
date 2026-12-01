@@ -710,6 +710,17 @@ def _call(fn, case):
         return None, error, args, kwargs
 
 
+def _call_error(error):
+    """A TypeError raised while binding the arguments, before any line of the function ran (for
+    example normalize(1, 2, 3) for def normalize(values)). The input, not the code, is wrong."""
+    if not isinstance(error, TypeError):
+        return False
+    tb = error.__traceback__
+    while tb is not None and tb.tb_frame.f_code is not _call.__code__:
+        tb = tb.tb_next
+    return tb is not None and tb.tb_next is None
+
+
 def _max_rel(a, b):
     worst = 0.0
     if isinstance(a, dict) and isinstance(b, dict):
@@ -735,6 +746,12 @@ def _compare_case(i, rel, abs_tol):
     got, err_b, args_b, kw_b = _call(_cmp["new"], case)
     out = {"i": i, "label": case["label"], "args": _short(case["args"] if not case["kwargs"] else (case["args"], case["kwargs"]), 300),
            "status": "match", "detail": "", "note": "", "max_rel": 0.0, "timing": bool(case.get("timing"))}
+    if err_a and err_b and _call_error(err_a) and _call_error(err_b):
+        # Neither version ran: comparing their errors says nothing (real run: 15 of 17 inputs were
+        # written as normalize(1, 2, 3) and counted as "same").
+        shown = ", ".join([_short(a, 60) for a in case["args"]] + [f"{k}={_short(v, 60)}" for k, v in case["kwargs"].items()])
+        out.update(status="uncallable", detail=f"neither version could be called as {getattr(_cmp['orig'], '__name__', 'f')}({shown}): {err_a}")
+        return out
     if err_a and err_b:
         if type(err_a) is type(err_b):
             out["detail"] = f"both raised {type(err_a).__name__}"
@@ -769,7 +786,7 @@ def rc_compare_all(rel=1e-9, abs_tol=0.0, limit=4.0):
         with _deadline(limit):
             for i in range(len(_cmp["cases"])):
                 r = _compare_case(i, rel, abs_tol)
-                if r["status"] != "match":
+                if r["status"] not in ("match", "uncallable"):
                     return {"status": "caught", "by": r["label"], "reason": "a different result"}
     except _Deadline:
         return {"status": "caught", "by": None, "reason": "the changed code ran too long"}
@@ -777,11 +794,20 @@ def rc_compare_all(rel=1e-9, abs_tol=0.0, limit=4.0):
 
 
 def rc_time(which, i, budget=2.0):
-    """Seconds per call for one input: repeat until each measurement takes about 0.2 s, keep the median of 5."""
+    """Seconds per call for one input: repeat until each measurement takes about 0.2 s, keep the median
+    of 5. Also the peak memory of one call (tracemalloc, which numpy reports to), measured separately
+    so it does not slow the timing: a vectorized rewrite can trade time for a lot of memory."""
+    import tracemalloc
     fn = _cmp["orig" if which == "original" else "new"]
     case = _cmp["cases"][i]
     args, kwargs = copy.deepcopy(case["args"]), copy.deepcopy(case["kwargs"])
     with contextlib.redirect_stdout(io.StringIO()):
+        tracemalloc.start()
+        try:
+            fn(*copy.deepcopy(args), **copy.deepcopy(kwargs))
+            peak = tracemalloc.get_traced_memory()[1]
+        finally:
+            tracemalloc.stop()
         start = time.perf_counter()
         fn(*copy.deepcopy(args), **copy.deepcopy(kwargs))
         single = time.perf_counter() - start
@@ -794,7 +820,7 @@ def rc_time(which, i, budget=2.0):
                 fn(*args, **kwargs)
             samples.append((time.perf_counter() - start) / n)
     samples.sort()
-    return {"per_call": samples[len(samples) // 2], "calls": n * repeats}
+    return {"per_call": samples[len(samples) // 2], "calls": n * repeats, "peak_bytes": peak}
 
 
 # ---------- single entry point ----------

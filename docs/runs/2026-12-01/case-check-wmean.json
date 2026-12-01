@@ -1,0 +1,6 @@
+{
+ "mode_label": "Check my code",
+ "code": "import numpy as np\n\n\ndef weighted_mean(values, sigmas):\n    \"\"\"Inverse-variance weighted mean and its standard error.\"\"\"\n    values = np.asarray(values, dtype=float)\n    sigmas = np.asarray(sigmas, dtype=float)\n    w = 1 / sigmas\n    mean = np.sum(w * values) / np.sum(w)\n    se = np.sqrt(1 / np.sum(w))\n    return mean, se\n",
+ "task": "Inverse-variance weighted mean of measurements with uncertainties. Inputs: values and their standard deviations sigmas. Return the weighted mean and its standard error.",
+ "known": "values [10, 12] with sigmas [1, 2] give mean 10.4 and standard error 0.894."
+}

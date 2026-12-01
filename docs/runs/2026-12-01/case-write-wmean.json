@@ -1,0 +1,5 @@
+{
+ "mode_label": "Write code",
+ "task": "Inverse-variance weighted mean of measurements with uncertainties. Inputs: values and their standard deviations sigmas. Return the weighted mean and its standard error.",
+ "known": "values [10, 12] with sigmas [1, 2] give mean 10.4 and standard error 0.894."
+}

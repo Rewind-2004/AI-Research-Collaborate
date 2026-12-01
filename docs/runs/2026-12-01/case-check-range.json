@@ -1,0 +1,6 @@
+{
+ "mode_label": "Check my code",
+ "code": "import math\n\n\ndef projectile_range(speed, angle_deg, g=9.81):\n    \"\"\"Horizontal range on flat ground, no air resistance.\"\"\"\n    return speed**2 * math.sin(2 * angle_deg) / g\n",
+ "task": "Range of a projectile on flat ground with no air resistance. Inputs: launch speed in m/s and launch angle in degrees; g = 9.81 m/s^2. Return the horizontal range in metres.",
+ "known": "10 m/s at 45 degrees gives a range of about 10.19 m."
+}

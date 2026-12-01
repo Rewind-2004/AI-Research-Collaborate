@@ -60,6 +60,7 @@ docs/proposal.md                course proposal and evaluation plan
 Run from the repository root. The same checks run in CI on every push and pull request.
 
     npm ci && npm test                                    # website and engine (real Python via Pyodide)
+    npm run version-assets                                # after changing any CSS/JS: refreshes the ?v= cache tags
     python tests/browser_smoke.py && python tests/browser_app.py   # Chromium, needs Playwright
     python benchmarks/time-series-integration/check.py    # worked example against its fixtures
     python -m unittest discover -s benchmarks/time-series-integration

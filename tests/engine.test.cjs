@@ -501,3 +501,101 @@ test('the fixer is told never to round results to make a check pass', () => {
   const req = require('../engine/prompts.js').fix({ task: 't', spec: JSON.parse(F2K_SPEC), codeText: F2K, failures: [], loadError: '', rejected: [], hidden: [] });
   assert.match(req.user, /Never round or truncate results to make a check pass/);
 });
+
+/* Third round of real-model runs (gemma4:26b, "Check my code"): correct tests were removed as wrong
+   and a fix snapped a tiny result to 0. */
+const WM_DESCRIBE = JSON.stringify({ function: 'wmean', signature: 'def wmean(values, sigmas)', summary: 'Inverse-variance weighted mean.', inputs: [{ name: 'values', meaning: 'measurements' }, { name: 'sigmas', meaning: 'standard deviations' }], returns: 'the weighted mean', assumptions: [], questions: [] });
+const WM_BUG = 'def wmean(values, sigmas):\n    w = [1 / s for s in sigmas]\n    return sum(wi * v for wi, v in zip(w, values)) / sum(w)';
+const WM_RIGHT = 'def wmean(values, sigmas):\n    w = [1 / s ** 2 for s in sigmas]\n    return sum(wi * v for wi, v in zip(w, values)) / sum(w)';
+const WM_TESTS = 'def test_known_pair():\n    check_close(wmean([10, 12], [1, 2]), 10.4)\n\ndef test_hand_simple():\n    # weights 1 and 1/4: (2*1 + 4/4) / 1.25 = 2.4\n    check_close(wmean([2, 4], [1, 2]), 2.4)';
+const RANGE_SPEC = JSON.stringify({ function: 'rng', signature: 'def rng(speed, angle_deg, g=9.81)', summary: 'Projectile range on flat ground; angle in degrees.', inputs: [{ name: 'speed', meaning: 'launch speed', units: 'm/s' }, { name: 'angle_deg', meaning: 'launch angle', units: 'degrees' }], returns: 'range in m', assumptions: [], questions: [] });
+const RANGE_BUG = 'import math\n\ndef rng(speed, angle_deg, g=9.81):\n    return speed ** 2 * math.sin(2 * angle_deg) / g';
+const RANGE_RIGHT = 'import math\n\ndef rng(speed, angle_deg, g=9.81):\n    return speed ** 2 * math.sin(math.radians(2 * angle_deg)) / g';
+const RANGE_SNAP = 'import math\n\ndef rng(speed, angle_deg, g=9.81):\n    r = speed ** 2 * math.sin(math.radians(2 * angle_deg)) / g\n    if math.isclose(r, 0.0, abs_tol=1e-14):\n        return 0.0\n    return r';
+const RANGE_KNOWN = 'def test_known_45():\n    check_close(rng(10, 45), 10.19, rel=1e-3)';
+
+test('a comparison of two results of the code is reported as a relation, and a tiny miss of 0 gets a rounding hint', async () => {
+  const out = await nodeRunner().suite({ code: RANGE_BUG + '\n\ndef fixed(v, a, g=9.81):\n    return v ** 2 * math.sin(math.radians(2 * a)) / g\n\ndef pair(v):\n    return (v * 1.0, v * 2.0)', files: {}, tests: [
+    'def test_property_symmetry():\n    r30 = rng(50, 30)\n    r60 = rng(50, 60)\n    check_close(r30, r60, rel=1e-9)',
+    'def test_property_tuple():\n    a, b = pair(3)\n    assert a == b',
+    'def test_hand_vertical():\n    check_equal(fixed(20, 90), 0.0)',
+    'def test_hand_vertical_close():\n    check_close(fixed(20, 90), 0.0)',
+    'def test_hand_plain():\n    check_close(rng(10, 45), 10.19, rel=1e-3)',
+    'def test_hand_passes():\n    check_close(fixed(10, 30), fixed(10, 60))',
+  ].join('\n\n') });
+  const by = Object.fromEntries(out.results.map(r => [r.name, r]));
+  assert.equal(by.test_property_symmetry.relation, true);
+  assert.match(by.test_property_symmetry.message, /two results of the code that should agree differ: -77\.6\d+ vs 147\.9\d+/);
+  assert.doesNotMatch(by.test_property_symmetry.message, /expected/, 'no number in the test is an expected value');
+  assert.equal(by.test_property_tuple.relation, true);
+  assert.equal(by.test_hand_vertical.near_zero, true);
+  assert.match(by.test_hand_vertical.message, /exactly 0 was expected; a result this small can be floating-point rounding/);
+  assert.equal(by.test_hand_vertical.relation, false);
+  assert.equal(by.test_hand_vertical_close.near_zero, true);
+  assert.equal(by.test_hand_plain.relation, false);
+  assert.equal(by.test_hand_plain.near_zero, false);
+  assert.match(by.test_hand_plain.message, /got 9\.11\d*, expected 10\.19/);
+  assert.equal(by.test_hand_passes.status, 'pass', 'watching the function does not change what it returns');
+});
+
+test('a test removed as wrong that the final code passes is put back, and the checker sees the known case', async () => {
+  const model = scriptedModel({
+    describe: [WM_DESCRIBE],
+    tests: [fence(WM_TESTS)],
+    judge: [JSON.stringify({ verdicts: [{ test: 'test_hand_simple', expectation: 'wrong', work: 'weights 1/sigma: (2 + 2) / 1.5', reason: 'the scientist asked for 1/sigma weights' }] })],
+    fix: [fence(WM_RIGHT)],
+    review: [JSON.stringify({ findings: [] })],
+  });
+  const events = [];
+  const result = await Pipeline.checkCode({ code: WM_BUG, description: 'Inverse-variance weighted mean of measurements.', knownCase: 'values [10, 12] with sigmas [1, 2] give 10.4', depth: 'standard' },
+    { config: {}, llm: model, runner: nodeRunner(), onEvent: e => events.push(e.label + ': ' + (e.detail || '')) });
+  assert.equal(result.code.trim(), WM_RIGHT);
+  assert.deepEqual(result.removed, []);
+  assert.deepEqual(result.restored.map(r => r.name), ['test_hand_simple']);
+  assert.equal(result.results.find(r => r.name === 'test_hand_simple').status, 'pass');
+  assert.equal(result.status, 'passed');
+  assert.ok(events.some(e => /^Re-run the removed tests on the final code: 1 test judged wrong passes/.test(e)), events.join('\n'));
+  const judgePrompt = model.seen.find(s => s.step === 'judge').user;
+  assert.match(judgePrompt, /give 10\.4/);
+  assert.match(judgePrompt, /outrank any answers to questions/);
+});
+
+test('a fix that snaps a result to 0 is not used; the next round must fix the cause', async () => {
+  const model = scriptedModel({ spec: [RANGE_SPEC], code: [fence(RANGE_BUG)], tests: [fence(RANGE_KNOWN)], fix: [fence(RANGE_SNAP), fence(RANGE_RIGHT)], review: [JSON.stringify({ findings: [] })] });
+  const result = await Pipeline.writeCode({ task: 'Projectile range on flat ground; the angle is in degrees.', depth: 'standard' }, { config: {}, llm: model, runner: nodeRunner() });
+  assert.equal(result.rounds[0].accepted, false);
+  assert.match(result.rounds[0].reason, /rounded a result or snapped it to a nearby value/);
+  assert.equal(result.rounds[1].accepted, true);
+  assert.equal(result.code.trim(), RANGE_RIGHT);
+  assert.match(model.seen.filter(s => s.step === 'fix')[1].user, /rejected because it rounded a result or snapped it/);
+});
+
+test('a test that now misses 0 by rounding is judged again instead of being handed to the fixer', async () => {
+  const model = scriptedModel({
+    spec: [RANGE_SPEC], code: [fence(RANGE_BUG)],
+    tests: [fence(RANGE_KNOWN + '\n\ndef test_hand_vertical():\n    check_equal(rng(20, 90), 0.0)')],
+    judge: [JSON.stringify({ verdicts: [{ test: 'test_hand_vertical', expectation: 'right', work: 'sin(180 deg) = 0', reason: 'a vertical launch lands where it started' }] }),
+      JSON.stringify({ verdicts: [{ test: 'test_hand_vertical', expectation: 'wrong', work: 'sin(pi) is 1.2e-16 in floating point', reason: 'demanding exactly 0 is too strict' }] })],
+    fix: [fence(RANGE_RIGHT)],
+    review: [JSON.stringify({ findings: [] })],
+  });
+  const result = await Pipeline.writeCode({ task: 'Projectile range on flat ground; the angle is in degrees.', depth: 'standard' }, { config: {}, llm: model, runner: nodeRunner() });
+  const judges = model.seen.filter(s => s.step === 'judge');
+  assert.equal(judges.length, 2);
+  assert.match(judges[1].user, /expects exactly 0 and the code returned a tiny number/);
+  assert.equal(model.seen.filter(s => s.step === 'fix').length, 1, 'the rounding difference is never sent to the fixer');
+  assert.deepEqual(result.removed.map(r => r.name), ['test_hand_vertical']);
+  assert.deepEqual(result.restored, []);
+  assert.equal(result.code.trim(), RANGE_RIGHT);
+});
+
+test('the planner does not ask what the request settles, and does not take defaults from the code under check', () => {
+  const P = require('../engine/prompts.js');
+  const spec = JSON.parse(WM_DESCRIBE);
+  const describe = P.describeCode({ codeText: WM_BUG, description: 'Inverse-variance weighted mean.' }).user;
+  assert.match(describe, /Never ask about something the request already settles/);
+  assert.match(describe, /never from what the code happens to do/);
+  assert.match(P.spec({ task: 'Inverse-variance weighted mean.' }).user, /Never ask about something the request already settles/);
+  assert.match(P.fix({ task: 't', spec, codeText: WM_BUG, failures: [], loadError: '', rejected: [], hidden: [] }).user, /Never snap a result to a value it is close to/);
+  assert.doesNotMatch(P.judge({ task: 't', spec, failures: [] }).user, /own check, which is correct/, 'no known case, no known-case line');
+});

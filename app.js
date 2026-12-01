@@ -541,6 +541,8 @@
     const rejected = (result.rounds || []).filter(r => !r.accepted).length;
     if (rejected) facts.push(`${plural(rejected, 'fix attempt was', 'fix attempts were')} rejected because ${rejected === 1 ? 'it' : 'they'} broke or fixed nothing.`);
     if ((result.removed || []).length) facts.push(`${plural(result.removed.length, 'test was', 'tests were')} removed because ${result.removed.length === 1 ? 'it was' : 'they were'} wrong.`);
+    const back = (result.restored || []).length;
+    if (back) facts.push(`${plural(back, 'test')} first judged wrong ${back === 1 ? 'passes' : 'pass'} on the final code, so ${back === 1 ? 'it was' : 'they were'} kept.`);
     const held = result.results.filter(r => r.heldOut);
     if (held.length) {
       const heldFailed = held.filter(r => r.status !== 'pass').length;
@@ -625,6 +627,10 @@
 
     if ((result.removed || []).length) {
       out.push(details(`${plural(result.removed.length, 'test')} removed`, el('ul', { class: 'confirm' }, ...result.removed.map(r => el('li', {}, el('strong', { text: Pipeline.readable(r.name) + '. ' }), r.reason, r.work ? el('pre', { class: 'raw', text: 'Recomputed: ' + r.work }) : null)))));
+    }
+    if ((result.restored || []).length) {
+      out.push(details(`${plural(result.restored.length, 'test')} kept after all`, el('p', { text: 'The checker called these tests wrong, but the final code passes them, so the checker was mistaken and they stay in the list above. Its reasoning was:' }),
+        el('ul', { class: 'confirm' }, ...result.restored.map(r => el('li', {}, el('strong', { text: r.title + '. ' }), r.reason)))));
     }
     const fixedFindings = confirmed.filter(f => f.fixed);
     if (fixedFindings.length) out.push(section('Problems the review found and fixed', el('ul', { class: 'confirm' }, ...fixedFindings.map(f => el('li', {}, el('strong', { text: `${f.title} (line ${f.line}, ${f.severity || 'important'}). ` }), f.why || '')))));

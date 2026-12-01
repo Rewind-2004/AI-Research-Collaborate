@@ -168,7 +168,7 @@
      exactly; when the result settles the question, that decides the verdict. */
   async function settleByPython(runner, verdicts, failures) {
     const items = verdicts.map(v => ({ v, f: failures.find(f => f.name === v.test) }))
-      .map(x => ({ ...x, nums: x.f && gotExpected(x.f.message), expr: String(x.v.expected_python || '').trim() }))
+      .map(x => ({ ...x, nums: x.f && !x.f.relation && gotExpected(x.f.message), expr: String(x.v.expected_python || '').trim() }))
       .filter(x => x.nums && x.expr && !PLAIN_NUMBER.test(x.expr) && x.expr.length < 400);
     if (!items.length || !runner) return 0;
     const r = await runner.script(recomputeScript(items.map(x => x.expr)), {});
@@ -195,6 +195,29 @@
     });
     return settled;
   }
+
+  /* What the checker should know about a failure beyond its message (the harness flags both). */
+  function failureNote(r) {
+    return [r.note,
+      r.relation ? 'Both values in this comparison were computed by the function under test: the test checks a relation between two results, not an expected number.' : '',
+      r.near_zero ? 'The test expects exactly 0 and the code returned a tiny number. Decide whether that is floating-point rounding for inputs of this size (then demanding exactly 0 is the test\'s mistake) or a real error.' : '',
+    ].filter(Boolean).join(' ');
+  }
+
+  /* A fix that makes a check pass by rounding, or by snapping a result to a value it is close to,
+     hides the difference instead of explaining it (a real run added
+     `if math.isclose(r, 0.0, abs_tol=1e-14): return 0.0`, which turns a true 1e-15 into 0).
+     Such a fix is not used. Comments are ignored, since fixers often mention rounding in them. */
+  const FITTING = [
+    /\b(?:np|numpy)\.(?:round|around)\s*\(|(?<![\w.])round\s*\(/g,
+    /\bisclose\s*\([^()]*,\s*0(?:\.0*)?\s*[,)]/g,
+    /\bif\s+(?:np\.)?abs\s*\([^()]*\)\s*<=?\s*[\d.]+e-?\d+\s*:\s*(?:\n\s*)?return\s+0/g,
+  ];
+  function fitsTheChecks(before, after) {
+    const count = (text, re) => (String(text || '').replace(/#.*$/gm, '').match(re) || []).length;
+    return FITTING.some(re => count(after, re) > count(before, re));
+  }
+  const FITTING_REASON = 'it rounded a result or snapped it to a nearby value to make a check pass';
 
   /* ---------- the run ---------- */
 
@@ -406,12 +429,12 @@
 
     // Ask the checker, then settle what Python can: returns how many verdicts Python changed.
     const judgeTests = async (event, failures) => {
-      const value = await run.ask(event, Prompts.judge({ task: input.task, spec: state.spec, failures }), 'json',
+      const value = await run.ask(event, Prompts.judge({ task: input.task, spec: state.spec, failures, knownCase: input.knownCase }), 'json',
         v => Array.isArray(v && v.verdicts) ? true : 'a "verdicts" list');
       const list = value.verdicts.filter(v => v && v.test);
       let settled = 0;
       try { settled = await settleByPython(run.runner, list, failures); } catch { /* the model's verdict stands */ }
-      for (const v of list) verdicts[v.test] = v;
+      for (const v of list) verdicts[v.test] = { ...v, nearZero: Boolean(failures.find(f => f.name === v.test)?.near_zero) };
       return settled;
     };
 
@@ -426,9 +449,12 @@
       if (next.load.ok && suspects.length && depth.judge) {
         const sources = testSources(tests);
         await run.step('Check the tests the fix broke', async event => {
-          await judgeTests(event, suspects.map(n => ({ name: n, source: sources[n], message: (next.results.find(r => r.name === n) || {}).message || '' })));
+          await judgeTests(event, suspects.map(n => {
+            const r = next.results.find(x => x.name === n) || {};
+            return { name: n, source: sources[n], message: r.message || '', relation: r.relation, near_zero: r.near_zero, note: failureNote(r) };
+          }));
           const wrong = suspects.filter(n => verdicts[n]?.expectation === 'wrong');
-          const dropped = removeTests(wrong, n => 'The test expected the wrong value; it passed only on the earlier, incorrect code. ' + (verdicts[n].reason || ''));
+          const dropped = removeTests(wrong, n => 'The test expected the wrong value; it passed only on the earlier, incorrect code. ' + (verdicts[n].reason || ''), { wrong: true });
           if (dropped) next.results = next.results.filter(r => !dropped.has(r.name));
           regressed = regressed.filter(n => !wrong.includes(n));
           event.detail = wrong.length ? `${plural(wrong.length, 'test')} had a wrong expected value and ${wrong.length === 1 ? 'was' : 'were'} removed` : 'The broken checks are right; the fix is rejected';
@@ -439,6 +465,7 @@
     const initial = out.load.ok ? out.results.map(r => ({ name: r.name, status: r.status, message: r.message })) : [];
 
     let round = 0;
+    let refusal = '';
     while (true) {
       run.aborted();
       // The tests, not the code, could not be loaded (even after a repair): changing the code cannot help.
@@ -449,14 +476,16 @@
 
       // Decide which failures point at the code.
       let fixable = loadError ? [] : failing.filter(r => kindOf(r.name) === 'known' || r.status === 'timeout');
-      const toJudge = loadError ? [] : failing.filter(r => !fixable.includes(r) && !(r.name in verdicts));
+      // A test is judged once, and again if it now fails only by a tiny number where it expects 0
+      // (after a fix, that is often rounding, and the fixer must not be asked to "repair" it).
+      const toJudge = loadError ? [] : failing.filter(r => !fixable.includes(r) && (!(r.name in verdicts) || (r.near_zero && !verdicts[r.name].nearZero)));
       if (toJudge.length && depth.judge) {
         const sources = testSources(tests);
         await run.step('Check the failing tests', async event => {
-          const settled = await judgeTests(event, toJudge.map(r => ({ name: r.name, source: sources[r.name], message: r.message,
-            note: code === state.code && state.twin && state.twin.has(r.name) ? 'Two versions of the code, written separately from the request, both gave exactly this result.' : '' })));
+          const settled = await judgeTests(event, toJudge.map(r => ({ name: r.name, source: sources[r.name], message: r.message, relation: r.relation, near_zero: r.near_zero,
+            note: [code === state.code && state.twin && state.twin.has(r.name) ? 'Two versions of the code, written separately from the request, both gave exactly this result.' : '', failureNote(r)].filter(Boolean).join(' ') })));
           const wrong = toJudge.filter(r => verdicts[r.name]?.expectation === 'wrong');
-          for (const r of wrong) removed.push({ name: r.name, kind: kindOf(r.name), reason: 'The test expected the wrong value: ' + (verdicts[r.name].reason || ''), work: verdicts[r.name].work, source: sources[r.name] });
+          for (const r of wrong) removed.push({ name: r.name, kind: kindOf(r.name), reason: 'The test expected the wrong value: ' + (verdicts[r.name].reason || ''), work: verdicts[r.name].work, source: sources[r.name], wrong: true });
           if (wrong.length) {
             tests = withoutTests(tests, wrong.map(r => r.name));
             out = { ...out, results: out.results.filter(r => !wrong.includes(r)) };
@@ -486,11 +515,12 @@
         const next = LLM.extractCode(reply);
         const problem = Checks.formatCheck(next, state.spec.function, []);
         if (problem) { event.detail = 'The fix failed the format check: ' + problem; event.status = 'warn'; return null; }
+        if (fitsTheChecks(code, next)) { refusal = FITTING_REASON; event.detail = 'Not used: ' + FITTING_REASON; event.status = 'warn'; return null; }
         const heldCount = fixable.length - failures.length;
         event.detail = loadError ? 'Fixing the import error' : 'Fixing ' + [...failures.map(f => readable(f.name)), heldCount ? plural(heldCount, 'held-out check') + ' (shown only as a category)' : ''].filter(Boolean).join(', ');
         return next;
       });
-      if (!candidate) { rounds.push({ round, accepted: false, reason: 'format check failed' }); continue; }
+      if (!candidate) { rounds.push({ round, accepted: false, reason: refusal || 'format check failed' }); refusal = ''; continue; }
       const next = await run.runSuite(candidate, tests, state.runFiles, `Run the tests after fix ${round}`);
       const { regressed, before, after } = await regressions(next);
       // A fix that makes the code import is progress even if the tests then fail to load: that is the tests' turn to be repaired.
@@ -532,7 +562,7 @@
         let confirmed = withTests.filter(f => f.verified === 'confirmed');
         if (confirmed.length && depth.judge) {
           await run.step('Check the findings’ expected values', async event => {
-            const value = await run.ask(event, Prompts.judge({ task: input.task, spec: state.spec, failures: confirmed.map(f => ({ name: f.id, source: f.test, message: f.result.message })) }), 'json',
+            const value = await run.ask(event, Prompts.judge({ task: input.task, spec: state.spec, knownCase: input.knownCase, failures: confirmed.map(f => ({ name: f.id, source: f.test, message: f.result.message, note: failureNote(f.result) })) }), 'json',
               v => Array.isArray(v && v.verdicts) ? true : 'a "verdicts" list');
             for (const v of value.verdicts) {
               const f = confirmed.find(x => x.id === v?.test);
@@ -549,7 +579,9 @@
           const candidate = await run.step(`Fix round ${round} of ${depth.fixRounds}`, async event => {
             event.detail = 'Fixing ' + fixable.map(f => f.title).join('; ');
             const next = LLM.extractCode(await run.ask(event, Prompts.fix({ task: input.task, spec: state.spec, codeText: code, failures: fixable.map(f => ({ name: f.id, source: f.test, message: f.result.message })) })));
-            return Checks.formatCheck(next, state.spec.function, []) ? null : next;
+            if (Checks.formatCheck(next, state.spec.function, [])) return null;
+            if (fitsTheChecks(code, next)) { event.detail = 'Not used: ' + FITTING_REASON; event.status = 'warn'; return null; }
+            return next;
           });
           if (candidate) {
             const allTests = tests + '\n\n' + fixable.map(f => f.test.replace(/def\s+test_\w*\s*\(/, `def ${f.id}(`)).join('\n\n') + '\n';
@@ -568,6 +600,29 @@
         }
       }
     } else if (!depth.lenses.length) run.skip('Review for bugs', 'Quick mode skips the review. Choose Standard or Deep to include it.');
+
+    // A test removed as "wrong" that the final code passes was not wrong: the checker misjudged it
+    // (in a real run it followed a mistaken answer, and once a symmetry test whose "expected" side
+    // came from the code). It is put back, with no model involved.
+    const restored = [];
+    const doubted = removed.filter(r => r.wrong && r.source);
+    if (doubted.length && out.load.ok && run.runner) {
+      await run.step('Re-run the removed tests on the final code', async event => {
+        const current = Object.keys(testSources(tests));
+        const text = withoutTests(tests, current) + '\n\n' + doubted.map(r => r.source).join('\n\n') + '\n';
+        const check = await run.runner.suite({ code, tests: text, files: state.runFiles });
+        const back = check.load.ok ? doubted.filter(r => (check.results.find(x => x.name === r.name) || {}).status === 'pass') : [];
+        for (const r of back) {
+          removed.splice(removed.indexOf(r), 1);
+          restored.push({ name: r.name, title: readable(r.name), reason: r.reason });
+          tests = tests.trimEnd() + '\n\n' + r.source + '\n';
+          out = { ...out, results: out.results.concat(check.results.filter(x => x.name === r.name)) };
+        }
+        event.detail = back.length
+          ? `${plural(back.length, 'test')} judged wrong ${back.length === 1 ? 'passes' : 'pass'} on the final code, so ${back.length === 1 ? 'it was' : 'they were'} put back`
+          : `${plural(doubted.length, 'removed test')} still ${doubted.length === 1 ? 'fails' : 'fail'} on the final code`;
+      });
+    }
 
     // Test strength: do the checks notice small planted mistakes in the final code?
     let strength = null;
@@ -590,7 +645,7 @@
     const status = !out.load.ok ? 'failed' : (!out.results.length ? 'failed' : (failing.length || flaky.length || openFindings.length || unsure.length || weak(strength)) ? 'attention' : 'passed');
     const sources = testSources(tests);
     return {
-      status, code, tests, depth: depth.label, rounds, removed, unsure, findings, initial, strength,
+      status, code, tests, depth: depth.label, rounds, removed, restored, unsure, findings, initial, strength,
       heldOut: [...heldOut].filter(n => out.results.some(r => r.name === n)),
       loadError: out.load.ok ? '' : out.load.error,
       loadStage: out.load.ok ? '' : out.load.stage,

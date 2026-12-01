@@ -38,15 +38,15 @@ test('a reply with prose and several code blocks is checked on its last block', 
   assert.doesNotMatch(prompt, /Hope this helps/);
 });
 
-test('the step 1 prompt is plain and carries the independent check', () => {
+test('the step 1 prompt is plain and keeps the researcher\'s check out (E10)', () => {
   const brief = { title: 'Area', question: 'How much charge?', plan: 'Write integrate(rows, *, time_unit).', check: 'Trapezoids by hand: 1 + 6', expected: '7 V·s', stage: 'paper' };
   const prompt = compass.codePrompt(brief);
   assert.match(prompt, /^Goal: How much charge\?/);
-  assert.match(prompt, /check your code independently.*Trapezoids by hand/s);
-  assert.match(prompt, /It passes if: 7 V·s/);
+  assert.match(prompt, /Write integrate\(rows/);
   assert.match(prompt, /do not create example data/);
+  assert.doesNotMatch(prompt, /Trapezoids by hand|7 V·s|check/i);
   assert.doesNotMatch(prompt, /review|perspective|lens/i);
-  assert.doesNotMatch(compass.codePrompt({ ...brief, check: '', expected: '' }), /independently/);
+  assert.equal(compass.codePrompt({ ...brief, check: '', expected: '' }), prompt);
 });
 
 test('a failed result yields a fix prompt with the exact output, and rounds are counted', () => {

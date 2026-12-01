@@ -29,7 +29,7 @@ Correctness is always measured by **running the benchmark's unit tests** on the 
 - **E7, terse instructions.** Like E3, but each check is cut down to about five words.
 - **E8, how many runs.** A and B repeated with three more seeds (five runs in total) to see how much results move between runs.
 - **E9, is the review advice any good.** An LLM judge that could see the reference solution rated every E1 review that raised an issue: was it correct, and was it useful? 40 of them were rated again, and there is a blinded sheet for human raters.
-- **E10, plan review on scientific tasks.** Tests the website's plan review on three scientific tasks with hand-computed hidden answers ([`sci_tasks/`](sci_tasks/)). Results are pending; see [docs/results.md](../docs/results.md#e10-plan-review-on-scientific-tasks).
+- **E10, plan review on scientific tasks.** Tests the website's plan review on three scientific tasks with hand-computed hidden answers ([`sci_tasks/`](sci_tasks/)). With Gemma 4 26B, the plan review matched the plain prompt (97% vs 97%) at about four times the tokens. Putting the researcher's check in the prompt did worse (83%), and running it afterwards did best (100%). Details are in [docs/results.md](../docs/results.md#e10-plan-review-on-scientific-tasks); a run on a second model is pending.
 
 ## Results
 
@@ -96,6 +96,8 @@ df = pd.DataFrame({"t": t, "counts": 5 * np.exp(-t / 2)})
 A, tau = fit_decay(df)
 assert abs(A - 5) < 1e-3 and abs(tau - 2) < 1e-3
 ```
+
+Keep this check out of your first prompt, and make it cover the range: if a parameter can vary by orders of magnitude, check more than one scale (E10; see [docs/results.md](../docs/results.md#e10-plan-review-on-scientific-tasks)).
 
 *Evidence.* Running the code and sending back the error was the best workflow on the small model (57.5% vs. 54% for the plain prompt). It fixed 4 wrong answers and broke none. The large model already passes the examples in the task 99% of the time. Its remaining bugs run without error and give a plausible wrong answer, so only *your own* test with a known answer catches them.
 

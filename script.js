@@ -168,8 +168,8 @@
     event.preventDefault();
     renderTask();
     get('task-status').textContent = project.brief.check
-      ? 'Prompt ready. It includes your independent check.'
-      : 'Prompt ready. Add an independent check (step 3): it is the one practice that caught plausible wrong answers in our experiments.';
+      ? 'Prompt ready. Your check is kept out of it on purpose: run it yourself when the code comes back (step 3).'
+      : 'Prompt ready. Add an independent check for step 3: running one is what caught plausible wrong answers in our experiments.';
     get('code-prompt').focus();
     get('code-prompt').select();
   });

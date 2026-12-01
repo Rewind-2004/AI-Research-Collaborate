@@ -76,7 +76,8 @@ Return only the function in one ```python block.</code></pre>
 df = pd.DataFrame({"t": t, "counts": 5 * np.exp(-t / 2)})
 A, tau = fit_decay(df)
 assert abs(A - 5) &lt; 1e-3 and abs(tau - 2) &lt; 1e-3</code></pre>
-          <p class="evidence"><strong>Evidence.</strong> Running the code and sending back the error was the best workflow on the small model (57.5% vs 54% for the plain prompt). It fixed 4 wrong answers and broke none. The large model passed the examples in the task 99% of the time; its remaining bugs ran without error and gave a plausible wrong answer, which only a check with a known answer catches (E6).</p>
+          <p>Keep the check out of your first prompt, and make it cover the range: if a parameter can vary by orders of magnitude, check more than one scale.</p>
+          <p class="evidence"><strong>Evidence.</strong> Running the code and sending back the error was the best workflow on the small model (57.5% vs 54% for the plain prompt). It fixed 4 wrong answers and broke none. The large model passed the examples in the task 99% of the time; its remaining bugs ran without error and gave a plausible wrong answer, which only a check with a known answer catches (E6). On a decay fit, stating one check (τ = 2 s) in the prompt led 5 of 10 answers to hard-code a starting τ that passes it but fails at τ = 350 s; running the same check after a plain prompt passed all 30 task runs (E10, exploratory).</p>
         </li>
         <li>
           <h3>Fix with the exact error</h3>
@@ -97,7 +98,7 @@ Check: &lt;paste the check&gt;. Fix the function; keep its name and inputs.</cod
           <p>The same prompt moved by 3 to 22 points between runs on the same 60 tasks. Use at least three runs, the same tasks for each variant and a paired test. Two runs showed no difference; five runs showed the checklist prompt was clearly worse (48% vs 59%, p &lt; 0.001) (E8).</p>
         </div>
       </div>
-      <p class="note">Limits: benchmark tasks are short and well specified, while lab code is longer and rarely has tests. Two models were tested, and the large one used low reasoning effort. E10 tests these steps against a plan review on scientific tasks; see <a href="#evidence">Evidence</a>.</p>
+      <p class="note">Limits: benchmark tasks are short and well specified, while lab code is longer and rarely has tests. E1–E9 tested two models, and the large one used low reasoning effort. E10 adds three short scientific tasks with one more model; see <a href="#evidence">Evidence</a>.</p>
     </div>
   </section>
 
@@ -133,7 +134,7 @@ Check: &lt;paste the check&gt;. Fix the function; keep its name and inputs.</cod
           <textarea id="f-question" maxlength="1200" required placeholder="What are you trying to learn or produce?"></textarea>
           <label for="f-plan">Code task: exact inputs, units and output</label>
           <textarea id="f-plan" maxlength="2400" required placeholder="Name the function, its inputs (names, types, shapes, units) and what it returns."></textarea>
-          <label for="f-check">Your independent check <span class="hint">(step 3)</span></label>
+          <label for="f-check">Your independent check <span class="hint">(run in step 3; not put in the prompt)</span></label>
           <textarea id="f-check" maxlength="1400" placeholder="A hand calculation, synthetic data with a planted answer, or an invariant."></textarea>
           <label for="f-expected">Acceptance criteria</label>
           <textarea id="f-expected" maxlength="1400" placeholder="What output, tolerance or behaviour counts as a pass?"></textarea>
@@ -149,7 +150,7 @@ Check: &lt;paste the check&gt;. Fix the function; keep its name and inputs.</cod
             <button type="button" id="copy-code">Copy prompt</button>
             <span class="status" id="code-copy-status" role="status"></span>
           </div>
-          <p class="note">The prompt states the task, your check and the format you want back, and nothing else. In our experiments, extra instructions and reviewer roles cost tokens without adding accuracy.</p>
+          <p class="note">The prompt states the task and the format you want back, and nothing else. Extra instructions and reviewer roles cost tokens without adding accuracy (E1–E7). Your check stays out on purpose: in E10, one check in the prompt made the model fit that example. Run it yourself in step 3.</p>
         </div>
       </div>
 
@@ -200,7 +201,7 @@ Check: &lt;paste the check&gt;. Fix the function; keep its name and inputs.</cod
 
       <details id="brainstorm" class="panel optional">
         <summary>Optional · Ask AI what to test before coding (experimental)</summary>
-        <p class="caveat"><strong>Treat this as a list of ideas for checks, not as evidence.</strong> When models reviewed finished code (E9), only 2% of their complaints pointed at a real bug. This review looks at your plan before any code exists, which E9 did not test. E10 measures whether it helps on scientific tasks; until those results are in, confirm every finding with a check you trust.</p>
+        <p class="caveat"><strong>Treat this as a list of ideas for checks, not as evidence.</strong> When models reviewed finished code (E9), only 2% of their complaints pointed at a real bug. Reviewing the plan first did not help either: on three scientific tasks (E10, Gemma 4 26B) it matched the plain prompt (97% vs 97% of task runs) at about four times the tokens, and 38% of its replies were not valid JSON, so this page could not show them. Confirm every finding with a check you trust.</p>
         <div class="tool">
           <div>
             <label class="inline-check"><input type="checkbox" id="ai-verify"> Check findings in a second model request</label>
@@ -317,11 +318,15 @@ Check: &lt;paste the check&gt;. Fix the function; keep its name and inputs.</cod
           <tr><th scope="row">E9</th><td>Is the reviewers’ advice correct and useful?</td><td>98% said “No issues” on failing drafts</td><td>337 claims: 28% wrong, 39% partly true, 31% true but not needed, 2% a real error</td></tr>
         </tbody></table></div>
       <div class="scroll"><table class="study-table">
-        <caption>In progress: E10 on scientific tasks</caption>
-        <thead><tr><th scope="col">Question</th><th scope="col">Comparison</th><th scope="col">Status</th></tr></thead>
+        <caption>E10 on three scientific tasks (Gemma 4 26B, thinking off, 10 runs per task; second model pending)</caption>
+        <thead><tr><th scope="col">Question</th><th scope="col">Result: all hidden cases pass</th><th scope="col">Reading</th></tr></thead>
         <tbody>
-          <tr><td>Does reviewing the plan before coding catch scientific mistakes that code review missed?</td><td>Plain prompt; this site’s six-lens plan review; the researcher’s check in the prompt; check plus review; the four-step pipeline. Three tasks (irregular integration, decay fit with background, temperature cleaning) scored on hand-computed hidden cases.</td><td>Tasks validated and harness tested without a model. Model runs pending.</td></tr>
+          <tr><td>Does reviewing the plan before coding help?</td><td>Plan review 97% vs plain prompt 97% (p = 1); 4× the tokens, 3× the time</td><td>No gain. The review stays optional and labelled experimental (decision rule fixed before the run)</td></tr>
+          <tr><td>Should the check go in the prompt?</td><td>Check in the prompt 83% vs plain 97% (p = 0.125); every miss was the decay fit at τ = 350 s</td><td>Exploratory: 5 of 10 answers hard-coded a starting τ that suits the one check</td></tr>
+          <tr><td>Run the check after a plain prompt, fix with the error</td><td>100% (30 of 30), vs 83% when the check was also in the prompt (p = 0.06)</td><td>Keep the check out of the prompt and run it afterwards, as the guide says</td></tr>
+          <tr><td>Can the page use the review?</td><td>62% of review replies were valid JSON</td><td>With this model, 38% of reviews could not be shown</td></tr>
         </tbody></table></div>
+      <p class="note">Two of the three tasks were solved by every workflow, so the differences come from the decay fit. Task details and per-run logs are linked below.</p>
       <ul class="resource-list">
         <li><strong>Experiments.</strong> <a href="https://github.com/Rewind-2004/ai-research-collaborate/tree/main/experiments">Code, data and logs for E1–E10</a> · <a href="https://github.com/Rewind-2004/ai-research-collaborate/blob/main/docs/results.md">Results summary</a></li>
         <li><strong>Scientific tasks.</strong> <a href="https://github.com/Rewind-2004/ai-research-collaborate/tree/main/experiments/sci_tasks">E10 tasks and hidden cases</a> · <a href="https://github.com/Rewind-2004/ai-research-collaborate/tree/main/benchmarks/time-series-integration">Runnable integration example</a></li>
@@ -334,7 +339,7 @@ Check: &lt;paste the check&gt;. Fix the function; keep its name and inputs.</cod
           <tr><td>Distil best practices</td><td>Four-step guide and two don’ts, each tied to an experiment</td><td>E1–E9 complete</td></tr>
           <tr><td>Help researchers follow them</td><td>Workbench: plain prompt, in-browser format check, result log and fix prompts; stage playbook</td><td>Available; researcher pilot planned</td></tr>
           <tr><td>Share data and tests</td><td>Benchmark tasks, three scientific tasks with hidden cases, evaluators and per-task logs</td><td>Available</td></tr>
-          <tr><td>Test the plan review</td><td>Six-lens review, labelled experimental</td><td>E10 runs pending</td></tr>
+          <tr><td>Test the plan review</td><td>Six-lens review, labelled experimental</td><td>E10 with Gemma 4 26B: no gain; second model pending</td></tr>
         </tbody></table></div>
     </div>
   </section>

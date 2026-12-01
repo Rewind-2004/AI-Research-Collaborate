@@ -57,10 +57,11 @@ def exercise(browser, origin):
     expect(page.locator("#project-status")).to_contain_text("Worked example")
     expect(page.locator("#ai-review-result")).to_contain_text("written in advance")
     assert not calls
-    # Step 1: a plain prompt carrying the researcher's check, built without any API.
-    expect(page.locator("#code-prompt")).to_have_value(re.compile(r"7 V·s.*Return only the code", re.S))
+    # Step 1: a plain prompt built without any API; the researcher's check stays out (E10).
+    expect(page.locator("#code-prompt")).to_have_value(re.compile(r"Integrate voltage samples.*Return only the code", re.S))
+    expect(page.locator("#code-prompt")).not_to_have_value(re.compile(r"7 V·s|by hand"))
     page.locator("#build-prompt").click()
-    expect(page.locator("#task-status")).to_contain_text("includes your independent check")
+    expect(page.locator("#task-status")).to_contain_text("kept out of it on purpose")
     # Step 2: the local format check turns a problem into a re-ask prompt.
     page.locator("#code-input").fill("Here you go:\n```python\nrows = [(0, 0), (1, 2)]\ndef integrate(rows, *, time_unit):\n    return 0\n```")
     page.locator("#fc-func").fill("integrate")

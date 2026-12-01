@@ -42,7 +42,7 @@ A, tau = fit_decay(df)
 assert abs(A - 5) < 1e-3 and abs(tau - 2) < 1e-3
 ```
 
-Keep this check out of your first prompt, and make it cover the range: if a parameter can vary by orders of magnitude, check more than one scale. In E10, stating one check (tau = 2 s) in the prompt led 5 of 10 answers to hard-code a starting tau that passes it but fails at tau = 350 s. Running the same check after a plain prompt passed all 30 task runs. This comparison was exploratory; see [results.md](results.md#e10-plan-review-on-scientific-tasks).
+Keep this check out of your first prompt, and make it cover the range: if a parameter can vary by orders of magnitude, check more than one scale. In E10, stating one check (tau = 2 s) in the prompt led 9 of 20 answers, across two models, to hard-code a starting tau that passes it but fails at tau = 350 s. None of 40 answers written without the check in view did that. Running the check after a plain prompt was the best workflow on both models; see [results.md](results.md#e10-plan-review-on-scientific-tasks).
 
 *Evidence.* Running the code and sending back the error was the best workflow on the small model (57.5% vs. 54% for the plain prompt). It fixed 4 wrong answers and broke none. The large model already passes the examples in the task 99% of the time. Its remaining bugs run without error and give a plausible wrong answer, so only *your own* test with a known answer catches them.
 

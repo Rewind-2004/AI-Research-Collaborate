@@ -1,5 +1,12 @@
 name: Research Compass checks
-on: [push, pull_request, workflow_dispatch]
+# A pull request already runs these checks on its own commits, so pushes to
+# other branches would only run them a second time. Use "Run workflow" for a
+# branch that has no pull request yet.
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
 permissions:
   contents: read
 jobs:

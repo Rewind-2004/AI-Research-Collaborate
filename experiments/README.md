@@ -29,7 +29,7 @@ Correctness is always measured by **running the benchmark's unit tests** on the 
 - **E7, terse instructions.** Like E3, but each check is cut down to about five words.
 - **E8, how many runs.** A and B repeated with three more seeds (five runs in total) to see how much results move between runs.
 - **E9, is the review advice any good.** An LLM judge that could see the reference solution rated every E1 review that raised an issue: was it correct, and was it useful? 40 of them were rated again, and there is a blinded sheet for human raters.
-- **E10, plan review on scientific tasks.** Tests the website's plan review on three scientific tasks with hand-computed hidden answers ([`sci_tasks/`](sci_tasks/)). Results are pending; see [docs/results.md](../docs/results.md#e10-plan-review-on-scientific-tasks).
+- **E10, plan review on scientific tasks.** Tests the website's plan review on three scientific tasks with hand-computed hidden answers ([`sci_tasks/`](sci_tasks/)). With Gemma 4 26B, the plan review matched the plain prompt (97% vs 97%) at about four times the tokens. Putting the researcher's check in the prompt did worse (83%), and running it afterwards did best (100%). Details are in [docs/results.md](../docs/results.md#e10-plan-review-on-scientific-tasks); a qwen2.5-coder 7B run is pending.
 
 ## Results
 

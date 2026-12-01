@@ -75,8 +75,23 @@
     const drop = new Set(names);
     return blocks(text).filter(b => !drop.has(b.name)).map(b => b.text).join('\n\n') + '\n';
   }
+  /* "# OPEN QUESTION: ..." comments from the test writer. Models also write the heading alone and
+     list the questions on the comment lines below it, often numbered; both forms are read. */
   function openQuestions(text) {
-    return [...String(text).matchAll(/#\s*OPEN QUESTION:\s*(.+)/gi)].map(m => m[1].trim());
+    const lines = String(text).split('\n');
+    const clean = q => q.replace(/^[#\s]+/, '').replace(/^(\d+[.)]|[-*\u2022])\s*/, '').trim();
+    const out = [];
+    lines.forEach((line, i) => {
+      const m = line.match(/#\s*OPEN QUESTIONS?\s*:?\s*(.*)$/i);
+      if (!m) return;
+      const same = clean(m[1]);
+      if (same) { out.push(same); return; }
+      const below = [];
+      for (let j = i + 1; j < lines.length && j <= i + 4 && /^\s*#/.test(lines[j]); j++) if (clean(lines[j])) below.push(clean(lines[j]));
+      const asks = below.filter(q => q.includes('?'));
+      out.push(...(asks.length ? asks : below.slice(0, 1)));
+    });
+    return [...new Set(out)];
   }
   function readable(name) {
     return name.replace(/^test_(known|hand|scale|property|edge|finding)_?/, '').replace(/_/g, ' ').trim() || name;
@@ -118,6 +133,69 @@
     return ai.map((n, i) => [n, i]).sort((a, b) => (HOLD_RANK[kindOf(a[0])] - HOLD_RANK[kindOf(b[0])]) || a[1] - b[1]).slice(0, count).map(x => x[0]);
   }
 
+  /* ---------- arithmetic by Python, not by the model ---------- */
+
+  // "got 555810.92, expected 555593.15 (relative tolerance 1e-07, absolute 0)" from check_close,
+  // pytest.approx or a bare assert (the harness writes all three the same way).
+  const NUM = '(-?(?:\\d+\\.?\\d*|\\.\\d+)(?:e[-+]?\\d+)?)';
+  function gotExpected(message) {
+    const m = new RegExp('got ' + NUM + ', expected ' + NUM, 'i').exec(String(message || ''));
+    if (!m) return null;
+    const rel = Number((/relative tolerance ([\d.e+-]+)/i.exec(message) || [])[1]);
+    const abs = Number((/absolute(?: tolerance)? ([\d.e+-]+)/i.exec(message) || [])[1]);
+    return { got: Number(m[1]), expected: Number(m[2]), rel: Math.max(Number.isFinite(rel) ? rel : 1e-6, 1e-9), abs: Number.isFinite(abs) ? abs : 0 };
+  }
+  function near(a, b, tol) {
+    return Math.abs(a - b) <= Math.max(tol.rel * Math.max(Math.abs(a), Math.abs(b)), tol.abs, 1e-12);
+  }
+  function recomputeScript(expressions) {
+    const numpy = expressions.some(e => /\b(np|numpy)\./.test(e));
+    return ['import json, math', numpy ? 'import numpy as np' : '',
+      'env = {k: getattr(math, k) for k in dir(math) if not k.startswith("_")}',
+      numpy ? 'env.update(np=np, numpy=np)' : '', 'env["math"] = math', 'out = []',
+      'for text in json.loads(' + JSON.stringify(JSON.stringify(expressions)) + '):',
+      '    try:',
+      '        value = float(eval(text, {"__builtins__": {"abs": abs, "min": min, "max": max, "sum": sum, "round": round, "len": len, "float": float, "int": int, "pow": pow}}, env))',
+      '        out.append(value if math.isfinite(value) else None)',
+      '    except Exception:',
+      '        out.append(None)',
+      'print("RC_RECOMPUTE " + json.dumps(out))'].filter(Boolean).join('\n');
+  }
+  const PLAIN_NUMBER = /^\s*[-+]?(\d+\.?\d*|\.\d+)(e[-+]?\d+)?\s*$/i;
+
+  /* The checker's own arithmetic is the weak point with small models: it can recompute a value
+     wrongly and blame correct code. Its calculation, written as a Python expression, is evaluated
+     exactly; when the result settles the question, that decides the verdict. */
+  async function settleByPython(runner, verdicts, failures) {
+    const items = verdicts.map(v => ({ v, f: failures.find(f => f.name === v.test) }))
+      .map(x => ({ ...x, nums: x.f && gotExpected(x.f.message), expr: String(x.v.expected_python || '').trim() }))
+      .filter(x => x.nums && x.expr && !PLAIN_NUMBER.test(x.expr) && x.expr.length < 400);
+    if (!items.length || !runner) return 0;
+    const r = await runner.script(recomputeScript(items.map(x => x.expr)), {});
+    const line = String((r && r.stdout) || '').split('\n').find(l => l.startsWith('RC_RECOMPUTE '));
+    if (!line) return 0;
+    const values = JSON.parse(line.slice(13));
+    let settled = 0;
+    items.forEach((x, i) => {
+      const value = values[i];
+      if (typeof value !== 'number') return;
+      const { got, expected } = x.nums;
+      const show = Number(value.toPrecision(12));
+      x.v.computed = value;
+      x.v.work = [x.v.work, `Python: ${x.expr} = ${show}`].filter(Boolean).join('\n');
+      if (near(value, got, x.nums) && !near(value, expected, x.nums)) {
+        if (x.v.expectation !== 'wrong') settled += 1;
+        x.v.expectation = 'wrong';
+        x.v.reason = `Evaluated exactly, the checker's own calculation gives ${show}: the code's ${got}, not the test's ${expected}.`;
+      } else if (near(value, expected, x.nums) && !near(value, got, x.nums)) {
+        if (x.v.expectation !== 'right') settled += 1;
+        x.v.expectation = 'right';
+        x.v.reason = `Evaluated exactly, the checker's own calculation gives ${show}, as the test expects; the code returned ${got}.`;
+      }
+    });
+    return settled;
+  }
+
   /* ---------- the run ---------- */
 
   function createRun(deps) {
@@ -127,7 +205,12 @@
     const events = [];
     let seq = 0;
 
-    function emit(event) { events.push(event); onEvent(event, events); }
+    // A step is emitted when it starts and again when it ends; it is listed once.
+    function emit(event) {
+      if (event.id == null) event.id = ++seq;
+      if (!events.includes(event)) events.push(event);
+      onEvent(event, events);
+    }
     function aborted() { if (signal && signal.aborted) throw new DOMException('Stopped', 'AbortError'); }
     function tally(u) { usage.calls += 1; usage.input += u.input || 0; usage.output += u.output || 0; }
 
@@ -294,6 +377,16 @@
       tests = withoutTests(tests, broken.map(r => r.name));
       out = { ...out, results: out.results.filter(r => r.status !== 'broken') };
     };
+    // A test that calls the function by a misspelled name (Python suggests the right one) is
+    // repaired mechanically instead of being lost.
+    const fn = state.spec && state.spec.function;
+    const typos = out.load.ok && fn ? out.results.map(r => r.status === 'broken' && new RegExp(`name '(\\w+)' is not defined\\. Did you mean: '${fn}'\\?`).exec(r.message)).map((m, i) => m && { name: out.results[i].name, wrong: m[1] }).filter(Boolean) : [];
+    if (typos.length) {
+      const sources = testSources(tests);
+      for (const t of typos) if (sources[t.name]) tests = tests.replace(sources[t.name], sources[t.name].replace(new RegExp(`\\b${t.wrong}\\b`, 'g'), fn));
+      run.emit({ label: 'Repair the tests', status: 'done', detail: `Corrected a misspelled function name in ${typos.map(t => readable(t.name)).join(', ')}` });
+      out = await run.runSuite(code, tests, state.runFiles, 'Run the tests again');
+    }
     dropBroken();
 
     // Remove tests (from the file and from any result lists) and record why.
@@ -307,6 +400,17 @@
       return drop;
     };
 
+    // Ask the checker, then settle what Python can: returns how many verdicts Python changed.
+    const judgeTests = async (event, failures) => {
+      const value = await run.ask(event, Prompts.judge({ task: input.task, spec: state.spec, failures }), 'json',
+        v => Array.isArray(v && v.verdicts) ? true : 'a "verdicts" list');
+      const list = value.verdicts.filter(v => v && v.test);
+      let settled = 0;
+      try { settled = await settleByPython(run.runner, list, failures); } catch { /* the model's verdict stands */ }
+      for (const v of list) verdicts[v.test] = v;
+      return settled;
+    };
+
     // Which previously passing checks does a candidate break? AI-written tests that only passed on
     // the earlier, wrong code are sent to the checker first, so they cannot veto a correct fix.
     const regressions = async (next, extraNames = []) => {
@@ -318,9 +422,7 @@
       if (next.load.ok && suspects.length && depth.judge) {
         const sources = testSources(tests);
         await run.step('Check the tests the fix broke', async event => {
-          const value = await run.ask(event, Prompts.judge({ task: input.task, spec: state.spec, failures: suspects.map(n => ({ name: n, source: sources[n], message: (next.results.find(r => r.name === n) || {}).message || '' })) }), 'json',
-            v => Array.isArray(v && v.verdicts) ? true : 'a "verdicts" list');
-          for (const v of value.verdicts) if (v && v.test) verdicts[v.test] = v;
+          await judgeTests(event, suspects.map(n => ({ name: n, source: sources[n], message: (next.results.find(r => r.name === n) || {}).message || '' })));
           const wrong = suspects.filter(n => verdicts[n]?.expectation === 'wrong');
           const dropped = removeTests(wrong, n => 'The test expected the wrong value; it passed only on the earlier, incorrect code. ' + (verdicts[n].reason || ''));
           if (dropped) next.results = next.results.filter(r => !dropped.has(r.name));
@@ -345,16 +447,15 @@
       if (toJudge.length && depth.judge) {
         const sources = testSources(tests);
         await run.step('Check the failing tests', async event => {
-          const value = await run.ask(event, Prompts.judge({ task: input.task, spec: state.spec, failures: toJudge.map(r => ({ name: r.name, source: sources[r.name], message: r.message })) }), 'json',
-            v => Array.isArray(v && v.verdicts) ? true : 'a "verdicts" list');
-          for (const v of value.verdicts) if (v && v.test) verdicts[v.test] = v;
+          const settled = await judgeTests(event, toJudge.map(r => ({ name: r.name, source: sources[r.name], message: r.message,
+            note: code === state.code && state.twin && state.twin.has(r.name) ? 'Two versions of the code, written separately from the request, both gave exactly this result.' : '' })));
           const wrong = toJudge.filter(r => verdicts[r.name]?.expectation === 'wrong');
           for (const r of wrong) removed.push({ name: r.name, kind: kindOf(r.name), reason: 'The test expected the wrong value: ' + (verdicts[r.name].reason || ''), work: verdicts[r.name].work, source: sources[r.name] });
           if (wrong.length) {
             tests = withoutTests(tests, wrong.map(r => r.name));
             out = { ...out, results: out.results.filter(r => !wrong.includes(r)) };
           }
-          event.detail = `${toJudge.length - wrong.length} point at the code, ${wrong.length} had a wrong expected value`;
+          event.detail = `${toJudge.length - wrong.length} point at the code, ${wrong.length} had a wrong expected value` + (settled ? ` (${settled} settled by evaluating the checker's calculation in Python)` : '');
         });
       }
       if (!loadError) {
@@ -392,7 +493,7 @@
         code = candidate; out = next; dropBroken();
       } else {
         rounds.push({ round, accepted: false, reason: regressed.length ? 'it broke ' + regressed.map(readable).join(', ') : 'it fixed nothing', code: candidate });
-        run.emit({ id: Date.now(), label: `Kept the previous version`, status: 'warn', detail: 'The fix was rejected because ' + rounds.at(-1).reason + '.' });
+        run.emit({ label: `Kept the previous version`, status: 'warn', detail: 'The fix was rejected because ' + rounds.at(-1).reason + '.' });
       }
     }
 
@@ -473,6 +574,9 @@
     }
 
     const { failing, flaky } = summarize(out.results);
+    // A check the checker was unsure about no longer needs you once the final code passes it.
+    const stillUnsure = new Set(failing.map(r => r.name));
+    unsure.splice(0, unsure.length, ...unsure.filter(u => stillUnsure.has(u.name)));
     const openFindings = findings.filter(f => f.verified === 'confirmed' && !f.fixed);
     const status = !out.load.ok ? 'failed' : (!out.results.length ? 'failed' : (failing.length || flaky.length || openFindings.length || unsure.length || weak(strength)) ? 'attention' : 'passed');
     const sources = testSources(tests);
@@ -504,6 +608,7 @@
     const [tests, first, second] = await Promise.all(jobs);
     let code = first;
     let agreement = null;
+    let twin = null;
     if (second) {
       // CodeT-style choice: run both independent versions on the same tests, keep the one that passes more.
       const [a, b] = await run.step('Run both versions', async () => [
@@ -514,10 +619,12 @@
       const pb = b.load.ok ? b.results.filter(r => r.status === 'pass').length : -1;
       const same = a.load.ok && b.load.ok ? a.results.filter((r, i) => b.results[i] && (r.status === 'pass') === (b.results[i].status === 'pass')).length : 0;
       agreement = { first: pa, second: pb, total: Math.max(a.results.length, b.results.length), same };
+      // Checks both versions fail with exactly the same result: evidence (not proof) that the test, not the code, is off.
+      if (a.load.ok && b.load.ok) twin = new Set(a.results.filter(r => FAILING.has(r.status) && b.results.some(x => x.name === r.name && x.status === r.status && x.message === r.message)).map(r => r.name));
       code = pb > pa ? second : first;
-      run.emit({ id: Date.now(), label: 'Compare the two versions', status: 'done', detail: `Version 1 passed ${Math.max(pa, 0)}, version 2 passed ${Math.max(pb, 0)}; they agreed on ${same} of ${agreement.total} checks. Kept version ${pb > pa ? 2 : 1}.` });
+      run.emit({ label: 'Compare the two versions', status: 'done', detail: `Version 1 passed ${Math.max(pa, 0)}, version 2 passed ${Math.max(pb, 0)}; they agreed on ${same} of ${agreement.total} checks. Kept version ${pb > pa ? 2 : 1}.` });
     }
-    const result = await verify(run, input, { spec, code, tests, runFiles: ctx.runFiles, context: ctx.context, dataNotes: ctx.dataNotes });
+    const result = await verify(run, input, { spec, code, tests, twin, runFiles: ctx.runFiles, context: ctx.context, dataNotes: ctx.dataNotes });
     return { mode: 'write', input, spec, context: ctx.chosen, agreement, ...result, usage: run.usage, events: run.events };
   }
 
@@ -665,7 +772,7 @@
       } else {
         const labels = broke.map(i => out.results[i].label);
         rounds.push({ round, accepted: false, reason: broke.length ? 'it broke ' + labels.join(', ') : 'it fixed nothing', code: candidate });
-        run.emit({ id: Date.now(), label: 'Kept the previous rewrite', status: 'warn', detail: 'The fix was rejected because ' + rounds.at(-1).reason + '.' });
+        run.emit({ label: 'Kept the previous rewrite', status: 'warn', detail: 'The fix was rejected because ' + rounds.at(-1).reason + '.' });
       }
     }
 

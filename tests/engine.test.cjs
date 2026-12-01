@@ -333,3 +333,95 @@ test('idea flow: links come from the search, invented references are removed', a
   assert.equal(result.signals.counts[0].count, 1234);
   assert.ok(model.seen.find(s => s.step === 'report').user.includes('[W2] Detector dead time'));
 });
+
+/* Lessons from the first runs with a small local model (gemma4:26b). */
+const F2K_SPEC = JSON.stringify({ function: 'f_to_k', signature: 'def f_to_k(temps: list[float]) -> list[float]', summary: 'Fahrenheit to Kelvin.', inputs: [{ name: 'temps', meaning: 'temperatures', units: 'F' }], returns: 'temperatures in K', assumptions: [], questions: [] });
+const F2K = 'def f_to_k(temps):\n    return [(t - 32) * 5 / 9 + 273.15 for t in temps]';
+
+test('a checker that miscalculates cannot blame correct code: its calculation is evaluated in Python', async () => {
+  const model = scriptedModel({
+    spec: [F2K_SPEC],
+    code: [fence(F2K)],
+    // The test's expected value is wrong; the checker wrongly agrees with it in words, but its expression is right.
+    tests: [fence('def test_known_freezing_boiling():\n    check_close(f_to_k([32, 212]), [273.15, 373.15])\n\ndef test_scale_large():\n    check_close(f_to_k([1e6])[0], 555593.15, rel=1e-7)')],
+    judge: [JSON.stringify({ verdicts: [{ test: 'test_scale_large', expectation: 'right', work: '(1e6-32)*5/9+273.15 = 555593.15', expected_python: '(1e6 - 32) * 5 / 9 + 273.15', reason: 'standard formula' }] })],
+    review: [JSON.stringify({ findings: [] })],
+  });
+  const result = await Pipeline.writeCode({ task: 'Convert Fahrenheit to Kelvin.', knownCase: '32 F is 273.15 K and 212 F is 373.15 K', depth: 'standard' }, { config: {}, llm: model, runner: nodeRunner() });
+  assert.equal(result.status, 'passed');
+  assert.equal(result.code.trim(), F2K, 'correct code is kept, no fix attempted');
+  assert.deepEqual(result.removed.map(r => r.name), ['test_scale_large']);
+  assert.match(result.removed[0].reason, /Evaluated exactly.*555810\.9277/);
+  assert.match(result.removed[0].work, /Python: \(1e6 - 32\) \* 5 \/ 9 \+ 273\.15 = 555810\.927778/);
+  assert.ok(!model.seen.some(s => s.step === 'fix'));
+  // Each step is listed once in "How this was made".
+  const ids = result.events.map(e => e.id);
+  assert.equal(new Set(ids).size, ids.length);
+  assert.match(result.events.find(e => e.label === 'Check the failing tests').detail, /settled by evaluating/);
+});
+
+test('Python also confirms a right test the checker doubted, and a plain number is not taken as a calculation', async () => {
+  const BAD = 'def f_to_k(temps):\n    return [(t - 32) * 9 / 5 + 273.15 for t in temps]';
+  const model = scriptedModel({
+    spec: [F2K_SPEC],
+    code: [fence(BAD)],
+    tests: [fence('def test_hand_body():\n    check_close(f_to_k([98.6])[0], 310.15)\n\ndef test_hand_zero():\n    check_close(f_to_k([0])[0], 255.372222222)')],
+    judge: [JSON.stringify({ verdicts: [
+      { test: 'test_hand_body', expectation: 'wrong', expected_python: '(98.6 - 32) * 5 / 9 + 273.15', reason: 'miscalculated' },
+      { test: 'test_hand_zero', expectation: 'unsure', expected_python: '255.372222222', reason: 'not sure' },
+    ] })],
+    fix: [fence(F2K)],
+    review: [JSON.stringify({ findings: [] })],
+  });
+  const result = await Pipeline.writeCode({ task: 'Convert Fahrenheit to Kelvin.', depth: 'standard' }, { config: {}, llm: model, runner: nodeRunner() });
+  assert.equal(result.removed.length, 0, 'the body-temperature test is right and stays');
+  assert.equal(result.code.trim(), F2K);
+  assert.equal(result.status, 'passed');
+});
+
+test('pytest-style tests and bare asserts run; a misspelled function name in a test is repaired', async () => {
+  const model = scriptedModel({
+    spec: [F2K_SPEC],
+    code: [fence(F2K)],
+    tests: [fence([
+      'import pytest',
+      'def test_known_points():\n    assert f_to_k([32, 212]) == pytest.approx([273.15, 373.15])',
+      'def test_edge_text():\n    with pytest.raises(TypeError):\n        f_to_k(["hot"])',
+      'def test_hand_empty():\n    assert f_to_kk([]) == []',
+      'def test_property_monotone():\n    a, b = f_to_k([10, 20])\n    assert a < b',
+    ].join('\n\n'))],
+    judge: [JSON.stringify({ verdicts: [] })],
+    review: [JSON.stringify({ findings: [] })],
+  });
+  const events = [];
+  const result = await Pipeline.writeCode({ task: 'Convert Fahrenheit to Kelvin.', knownCase: '32 F is 273.15 K', depth: 'standard' }, { config: {}, llm: model, runner: nodeRunner(), onEvent: e => events.push(e.label) });
+  assert.deepEqual(result.removed, []);
+  assert.equal(result.results.length, 4);
+  assert.ok(result.results.every(r => r.status === 'pass'), JSON.stringify(result.results));
+  assert.ok(events.includes('Repair the tests'));
+});
+
+test('a bare assert reports both values, so the checker and Python can use them', async () => {
+  const runner = nodeRunner();
+  const out = await runner.suite({ code: F2K, tests: 'def test_hand_a():\n    assert f_to_k([0])[0] == 255.0\n\ndef test_hand_b():\n    r = f_to_k([0])[0]\n    assert abs(r - 255.0) < 1e-6', files: {} });
+  assert.match(out.results[0].message, /^got 255\.372\d*, expected 255\.0$/);
+  assert.match(out.results[1].message, /^got 255\.372\d*, expected 255\.0 \(absolute tolerance 1e-06\)$/);
+});
+
+test('open questions are read in both forms models write them', () => {
+  const text = '# OPEN QUESTION: zero or raise?\ndef test_a():\n    pass\n\n# OPEN QUESTIONS:\n# 1. What if sigmas contains zero?\n# 2. Should NaN propagate?\ndef test_b():\n    pass\n# OPEN QUESTION: # Should strings be rejected?';
+  assert.deepEqual(Pipeline.openQuestions(text), ['zero or raise?', 'What if sigmas contains zero?', 'Should NaN propagate?', 'Should strings be rejected?']);
+});
+
+test('deep mode tells the checker when both independent versions gave the same result', async () => {
+  const model = scriptedModel({
+    spec: [F2K_SPEC],
+    code: [fence(F2K)],
+    tests: [fence('def test_known_freezing():\n    check_close(f_to_k([32])[0], 273.15)\n\ndef test_hand_hot():\n    check_close(f_to_k([100])[0], 300.0)')],
+    judge: [JSON.stringify({ verdicts: [{ test: 'test_hand_hot', expectation: 'wrong', reason: '100 F is 310.93 K' }] })],
+    review: [JSON.stringify({ findings: [] })],
+  });
+  const result = await Pipeline.writeCode({ task: 'Convert Fahrenheit to Kelvin.', knownCase: '32 F is 273.15 K', depth: 'deep' }, { config: {}, llm: model, runner: nodeRunner() });
+  assert.match(model.seen.find(s => s.step === 'judge').user, /Two versions of the code, written separately from the request, both gave exactly this result/);
+  assert.equal(result.status, 'passed');
+});

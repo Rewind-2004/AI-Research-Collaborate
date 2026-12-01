@@ -29,15 +29,14 @@ jobs:
       - run: python tests/browser_smoke.py
       - run: python tests/browser_app.py
   experiments:
-    # GitHub sometimes has no free macOS machine: the job then waits about 15
-    # minutes and is cancelled before any step runs. A macOS problem is still
-    # shown on the job, but it does not fail the whole run.
-    continue-on-error: ${{ matrix.os == 'macos-latest' }}
+    # macOS runs in macos.yml: GitHub often has no free macOS machine, and a
+    # job that never starts would mark every run here as failed. Keep the steps
+    # below the same as there.
     timeout-minutes: 15
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-24.04, windows-latest, macos-latest]
+        os: [ubuntu-24.04, windows-latest]
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4

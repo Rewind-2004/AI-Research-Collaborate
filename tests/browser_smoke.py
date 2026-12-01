@@ -92,6 +92,7 @@ def exercise(browser, origin):
     assert len(calls) == 2 and "draft" in calls[-1]
     page.get_by_role("button", name="Choose this approach").first.click()
     expect(page.locator("#selected-title")).to_have_text("Compare reference implementation")
+    page.locator("#more-next > summary").click()
     page.locator("#run-steps").click()
     expect(page.locator("#ai-step-result")).to_contain_text("Try a signed sample")
     path = calls[-1]["context"]["selected_path"]
@@ -114,6 +115,7 @@ def exercise(browser, origin):
     expect(other.locator("#project-status")).to_have_text("Project deleted.")
     page.locator("#f-question").fill("Preserve this unsaved research question")
     expect(page.locator("#project-status")).to_contain_text("deleted in another tab")
+    page.evaluate("document.getElementById('more-next').open = true")   # closed again after the reload
     with page.expect_download() as download_event:
         page.locator("#download-branch").click()
     exported = download_event.value.path().read_text(encoding="utf-8")

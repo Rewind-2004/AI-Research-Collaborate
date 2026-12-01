@@ -53,7 +53,7 @@
     workspace.activeId = project.id;
     const result = compass.saveWorkspaceResult(storage, workspace);
     const messages = [];
-    if (project.example) messages.push('Worked example with synthetic data');
+    if (project.example) messages.push('Worked example: everything below is filled in for you. Look through steps 1 to 4, then choose Start new project to use your own task.');
     if (project.conflictCopy) messages.push('A newer edit exists in another tab. This copy keeps your changes.');
     if (result === 'deleted') messages.push('This project was deleted in another tab. Download your current branch to keep these edits before reloading.');
     if (result === 'unavailable') messages.push('Browser storage is unavailable. Download your branch before closing this page.');

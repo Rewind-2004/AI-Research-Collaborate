@@ -77,9 +77,10 @@
   const judge = ({ task, spec: s, failures }) => ({
     system: 'You check whether failing tests expect the right answer. You cannot see the code; judge each test only against the request. Reply with JSON only.',
     user: ['Request:\n' + task, specText(s),
-      'These tests failed when run on someone\'s code:\n' + failures.map(f => `### ${f.name}\n${f.source}\nResult: ${f.message}`).join('\n\n'),
+      'These tests failed when run on someone\'s code:\n' + failures.map(f => `### ${f.name}\n${f.source}\nResult: ${f.message}${f.note ? '\nNote: ' + f.note : ''}`).join('\n\n'),
       'For each test, recompute its expected value yourself from the request, step by step, then decide: is the test\'s expectation what the request asks for?',
-      'Reply as {"verdicts": [{"test": "name", "expectation": "right" | "wrong" | "unsure", "work": "your calculation", "reason": "one sentence"}]}. Use "unsure" when the request does not settle it.'].join('\n\n'),
+      'When the test checks one number, also write your calculation as a single Python expression from the test\'s inputs, for example "(1e6 - 32) * 5 / 9 + 273.15" (math functions such as log, exp, sqrt and pi may be used; do not call the function under test). It will be evaluated exactly, so the arithmetic does not have to be done in your head.',
+      'Reply as {"verdicts": [{"test": "name", "expectation": "right" | "wrong" | "unsure", "work": "your calculation", "expected_python": "expression, or empty", "reason": "one sentence"}]}. Use "unsure" when the request does not settle it.'].join('\n\n'),
     maxTokens: 3000,
   });
 

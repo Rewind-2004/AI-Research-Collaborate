@@ -36,7 +36,9 @@ self.onmessage = async ({ data }) => {
       if (NEEDS_PACKAGES.has(op)) {
         // Project modules the code imports may themselves import numpy, scipy or pandas: scan them too.
         const projectCode = Object.entries(payload.files || {}).filter(([path]) => /\.py$/i.test(path)).map(([, text]) => text);
-        await packages([payload.original, payload.code, payload.tests, payload.cases, ...projectCode].filter(Boolean).join('\n'));
+        // "import pytest" in AI tests is served by the harness's small shim, so pytest itself is not downloaded.
+        const source = [payload.original, payload.code, payload.tests, payload.cases, ...projectCode].filter(Boolean).join('\n');
+        await packages(source.replace(/^\s*(import\s+pytest|from\s+pytest\s+import\b).*$/gm, ''));
       }
       result = JSON.parse(py.globals.get('rc_dispatch')(op, JSON.stringify(payload)));
     }

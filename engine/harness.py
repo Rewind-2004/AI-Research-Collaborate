@@ -19,9 +19,11 @@ import io
 import json
 import math
 import os
+import re
 import sys
 import time
 import traceback
+import types
 
 WORK = "/work"
 PROJECT = "/project"
@@ -117,8 +119,77 @@ def check_raises(exception_types, function, *args, **kwargs):
     raise AssertionError(f"did not raise; expected {exception_types}")
 
 
+class _Raises:
+    """pytest.raises as a context manager (or called with a function), so tests written in pytest style run."""
+
+    def __init__(self, expected, match=None):
+        self.expected, self.match, self.value = expected, match, None
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, kind, value, tb):
+        if kind is None:
+            raise AssertionError(f"did not raise; expected {self.expected}")
+        if not issubclass(kind, self.expected):
+            return False  # a different error propagates and fails the test
+        if self.match is not None and not re.search(self.match, str(value)):
+            raise AssertionError(f"raised {kind.__name__}: {value}, but the message does not match {self.match!r}")
+        self.value = value
+        return True
+
+
+class _Approx:
+    def __init__(self, expected, rel=None, abs=None):
+        self.expected, self.rel, self.abs = expected, 1e-6 if rel is None else rel, 1e-12 if abs is None else abs
+
+    def __eq__(self, actual):
+        return _close(_plain(actual), _plain(self.expected), self.rel, self.abs, "") is None
+
+    def __repr__(self):
+        return f"approx({self.expected!r})"
+
+
+class _Marks:
+    """pytest.mark.anything(...) leaves the test unchanged (parametrized tests then fail to load and are reported)."""
+
+    def __getattr__(self, name):
+        def mark(*args, **kwargs):
+            if len(args) == 1 and callable(args[0]) and not kwargs:
+                return args[0]
+            return lambda function: function
+        return mark
+
+
+class _PytestShim(types.ModuleType):
+    """The parts of pytest that AI-written tests use most. Models often write pytest.raises or
+    pytest.approx even when asked to use the check_* helpers; without this those tests could not run."""
+
+    def __init__(self):
+        super().__init__("pytest")
+        self.mark = _Marks()
+
+    @staticmethod
+    def raises(expected, *args, match=None, **kwargs):
+        if args:  # pytest.raises(Error, function, *args)
+            with _Raises(expected, match):
+                args[0](*args[1:], **kwargs)
+            return None
+        return _Raises(expected, match)
+
+    @staticmethod
+    def approx(expected, rel=None, abs=None):
+        return _Approx(expected, rel, abs)
+
+    @staticmethod
+    def fail(message=""):
+        raise AssertionError(message or "pytest.fail")
+
+
+PYTEST = _PytestShim()
+
 HELPERS = {"check_close": check_close, "check_equal": check_equal,
-           "check_true": check_true, "check_raises": check_raises}
+           "check_true": check_true, "check_raises": check_raises, "pytest": PYTEST}
 
 
 # ---------- inspection ----------
@@ -202,7 +273,7 @@ def rc_load(code, tests, files):
         if name == SOLUTION or origin.startswith(PROJECT):
             del sys.modules[name]
     importlib.invalidate_caches()
-    _state.update(tests={}, order=[], load_error=None)
+    _state.update(tests={}, order=[], load_error=None, test_source=tests)
     out = io.StringIO()
     try:
         with contextlib.redirect_stdout(out), contextlib.redirect_stderr(out):
@@ -213,6 +284,7 @@ def rc_load(code, tests, files):
     namespace = dict(HELPERS)
     namespace.update({k: v for k, v in vars(module).items() if not k.startswith("__")})
     namespace["__name__"] = "tests"
+    sys.modules.setdefault("pytest", PYTEST)  # "import pytest" in a test gets the same small shim
     try:
         compiled = compile(tests, "tests.py", "exec")
         exec(compiled, namespace)
@@ -222,6 +294,45 @@ def rc_load(code, tests, files):
     _state.update(tests={k: namespace[k] for k in order}, order=order)
     return json.dumps({"ok": True, "tests": [{"name": n, "kind": _kind(n)} for n in order],
                        "stdout": out.getvalue()[-1000:]})
+
+
+_OPS = {ast.Eq: "==", ast.NotEq: "!=", ast.Lt: "<", ast.LtE: "<=", ast.Gt: ">", ast.GtE: ">="}
+
+
+def _explain_assert(tb):
+    """A bare `assert a == b` fails with no message. Re-evaluate both sides in the test's frame so the
+    report shows the values, the way pytest does: "got X, expected Y"."""
+    try:
+        frame, lineno = None, None
+        while tb is not None:
+            if tb.tb_frame.f_code.co_filename == "tests.py":
+                frame, lineno = tb.tb_frame, tb.tb_lineno
+            tb = tb.tb_next
+        if frame is None:
+            return None
+        node = next((n for n in ast.walk(ast.parse(_state.get("test_source", "")))
+                     if isinstance(n, ast.Assert) and n.lineno <= lineno <= (n.end_lineno or n.lineno)), None)
+        if node is None or not isinstance(node.test, ast.Compare) or len(node.test.ops) != 1:
+            return None
+        env = dict(frame.f_globals)
+        env.update(frame.f_locals)
+        value = lambda expr: eval(compile(ast.Expression(expr), "tests.py", "eval"), env)
+        left, right, op = node.test.left, node.test.comparators[0], type(node.test.ops[0])
+        # assert abs(result - expected) < tol
+        if (isinstance(left, ast.Call) and getattr(left.func, "id", "") == "abs" and len(left.args) == 1
+                and isinstance(left.args[0], ast.BinOp) and isinstance(left.args[0].op, ast.Sub) and op in (ast.Lt, ast.LtE)):
+            got, want, tol = value(left.args[0].left), value(left.args[0].right), value(right)
+            return f"got {_short(_plain(got))}, expected {_short(_plain(want))} (absolute tolerance {tol:g})"
+        got, want = value(left), value(right)
+        if op is ast.Eq:
+            if isinstance(want, _Approx):
+                return f"got {_short(_plain(got))}, expected {_short(_plain(want.expected))} (relative tolerance {want.rel:g}, absolute {want.abs:g})"
+            if isinstance(got, _Approx):
+                got, want = want, got.expected
+            return f"got {_short(_plain(got))}, expected {_short(_plain(want))}"
+        return f"{ast.unparse(node.test)} was false: left side {_short(_plain(got))}, right side {_short(_plain(want))}"
+    except Exception:
+        return None
 
 
 def rc_run_one(name):
@@ -237,7 +348,7 @@ def rc_run_one(name):
     except AssertionError as error:
         status = "fail"
         where, line = _where(error.__traceback__)
-        message = str(error) or _error_text(error, error.__traceback__, 3)
+        message = str(error) or _explain_assert(error.__traceback__) or _error_text(error, error.__traceback__, 3)
         if where == "code":  # an assert inside the code itself fired
             status, message = "error", _error_text(error, error.__traceback__)
     except BaseException as error:

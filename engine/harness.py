@@ -98,10 +98,62 @@ def check_close(actual, expected, rel=1e-6, abs=0.0, label=""):
         raise AssertionError((label + ": " if label else "") + problem)
 
 
+def _rounding_only(a, b):
+    """True when two plain values differ only in floating-point rounding (relative 1e-12, about
+    4500 units in the last place). Scientific code almost never means == on floats; a test that
+    expects 3.0 and gets 3.0000000000000004 is not reporting a bug."""
+    return a != b and _close(a, b, 1e-12, 0.0, "") is None
+
+
+def _note(text):
+    _state.setdefault("notes", []).append(text)
+
+
 def check_equal(actual, expected, label=""):
     a, b = _plain(actual), _plain(expected)
     if a != b:
+        if _rounding_only(a, b):
+            _note(f"compared exactly; the values differ only by floating-point rounding ({_short(a)} vs {_short(b)})")
+            return
         raise AssertionError((label + ": " if label else "") + f"got {_short(a)}, expected {_short(b)}")
+
+
+def _assert_eq(actual, expected, message=None):
+    """What `assert actual == expected` becomes in a test (see _AssertRewriter): the same check,
+    but a failure shows both values, and a difference of floating-point rounding only is let through."""
+    if actual == expected:  # same truth test as the original assert (a numpy array still raises as before)
+        return
+    approx = expected if isinstance(expected, _Approx) else actual if isinstance(actual, _Approx) else None
+    if approx is not None:
+        got = actual if approx is expected else expected
+        raise AssertionError(message() if message else f"got {_short(_plain(got))}, expected {_short(_plain(approx.expected))} (relative tolerance {approx.rel:g}, absolute {approx.abs:g})")
+    a, b = _plain(actual), _plain(expected)
+    if a == b:  # equal after turning arrays and tuples into lists: only the type differs, still a failure
+        raise AssertionError(message() if message else f"got {_short(actual)} ({type(actual).__name__}), expected {_short(expected)} ({type(expected).__name__})")
+    if _rounding_only(a, b):
+        _note(f"compared with ==; the values differ only by floating-point rounding ({_short(a)} vs {_short(b)})")
+        return
+    raise AssertionError(message() if message else f"got {_short(a)}, expected {_short(b)}")
+
+
+class _AssertRewriter(ast.NodeTransformer):
+    """Rewrites `assert a == b[, msg]` into `_rc_assert_eq(a, b, lambda: msg)`, the way pytest
+    rewrites asserts. Line numbers are kept, so failures still point at the test's own line."""
+
+    def visit_Assert(self, node):
+        test = node.test
+        if isinstance(test, ast.Compare) and len(test.ops) == 1 and isinstance(test.ops[0], ast.Eq):
+            args = [test.left, test.comparators[0]]
+            if node.msg is not None:
+                args.append(ast.Lambda(args=ast.arguments(posonlyargs=[], args=[], kwonlyargs=[], kw_defaults=[], defaults=[]), body=node.msg))
+            call = ast.Call(func=ast.Name(id="_rc_assert_eq", ctx=ast.Load()), args=args, keywords=[])
+            return ast.copy_location(ast.Expr(value=call), node)
+        return node
+
+
+def _compile_tests(tests):
+    tree = _AssertRewriter().visit(ast.parse(tests, "tests.py"))
+    return compile(ast.fix_missing_locations(tree), "tests.py", "exec")
 
 
 def check_true(condition, label=""):
@@ -274,6 +326,13 @@ def rc_load(code, tests, files):
             del sys.modules[name]
     importlib.invalidate_caches()
     _state.update(tests={}, order=[], load_error=None, test_source=tests)
+    # Test syntax first: a broken test file must be reported as the tests' problem, not hidden
+    # behind (or blamed on) the code.
+    try:
+        compiled = _compile_tests(tests)
+    except SyntaxError as error:
+        text = "".join(traceback.format_exception_only(type(error), error)).strip()
+        return json.dumps({"ok": False, "stage": "tests", "error": "The test file has a syntax error:\n" + text})
     out = io.StringIO()
     try:
         with contextlib.redirect_stdout(out), contextlib.redirect_stderr(out):
@@ -285,8 +344,8 @@ def rc_load(code, tests, files):
     namespace.update({k: v for k, v in vars(module).items() if not k.startswith("__")})
     namespace["__name__"] = "tests"
     sys.modules.setdefault("pytest", PYTEST)  # "import pytest" in a test gets the same small shim
+    namespace["_rc_assert_eq"] = _assert_eq
     try:
-        compiled = compile(tests, "tests.py", "exec")
         exec(compiled, namespace)
     except BaseException as error:
         return json.dumps({"ok": False, "stage": "tests", "error": _error_text(error, error.__traceback__)})
@@ -342,6 +401,7 @@ def rc_run_one(name):
     out = io.StringIO()
     start = time.perf_counter()
     status, message, where, line = "pass", "", None, None
+    _state["notes"] = []
     try:
         with contextlib.redirect_stdout(out), contextlib.redirect_stderr(out):
             test()
@@ -358,6 +418,7 @@ def rc_run_one(name):
         if isinstance(error, TypeError) and where == "test" and "argument" in str(error):
             status = "error"  # the call did not match the function's signature
     return json.dumps({"name": name, "kind": _kind(name), "status": status, "message": message[:1500],
+                       "note": "; ".join(dict.fromkeys(_state["notes"]))[:400],
                        "where": where, "line": line, "stdout": out.getvalue()[-800:],
                        "ms": round((time.perf_counter() - start) * 1000, 1)})
 

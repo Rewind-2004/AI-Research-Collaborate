@@ -23,6 +23,22 @@ async function packages(source) {
   }
 }
 
+/* Pyodide finds imports by parsing the source, and a syntax error anywhere makes it find none. One
+   broken AI-written test could then keep numpy from loading for correct code. So the import lines
+   are collected from each source separately and handed over as a small file that always parses.
+   "import pytest" is left out: the harness serves a small shim instead of downloading pytest. */
+function importLines(sources) {
+  const names = new Set();
+  for (const text of sources.filter(Boolean)) {
+    for (const m of String(text).matchAll(/^[ \t]*from[ \t]+([A-Za-z_]\w*)[\w.]*[ \t]+import\b/gm)) names.add(m[1]);
+    for (const m of String(text).matchAll(/^[ \t]*import[ \t]+([A-Za-z_][\w.]*(?:[ \t]+as[ \t]+\w+)?(?:[ \t]*,[ \t]*[A-Za-z_][\w.]*(?:[ \t]+as[ \t]+\w+)?)*)/gm)) {
+      for (const part of m[1].split(',')) names.add(part.trim().split(/[.\s]/)[0]);
+    }
+  }
+  names.delete('pytest');
+  return [...names].map(n => 'import ' + n).join('\n');
+}
+
 const NEEDS_PACKAGES = new Set(['load', 'script', 'compare_load']);
 
 self.onmessage = async ({ data }) => {
@@ -36,9 +52,7 @@ self.onmessage = async ({ data }) => {
       if (NEEDS_PACKAGES.has(op)) {
         // Project modules the code imports may themselves import numpy, scipy or pandas: scan them too.
         const projectCode = Object.entries(payload.files || {}).filter(([path]) => /\.py$/i.test(path)).map(([, text]) => text);
-        // "import pytest" in AI tests is served by the harness's small shim, so pytest itself is not downloaded.
-        const source = [payload.original, payload.code, payload.tests, payload.cases, ...projectCode].filter(Boolean).join('\n');
-        await packages(source.replace(/^\s*(import\s+pytest|from\s+pytest\s+import\b).*$/gm, ''));
+        await packages(importLines([payload.original, payload.code, payload.tests, payload.cases, ...projectCode]));
       }
       result = JSON.parse(py.globals.get('rc_dispatch')(op, JSON.stringify(payload)));
     }

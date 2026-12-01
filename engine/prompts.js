@@ -91,7 +91,7 @@
         : 'These checks failed:\n' + failures.map(f => `### ${f.name}\n${f.source ? f.source + '\n' : ''}Result: ${f.message}`).join('\n\n'),
       hidden && hidden.length ? 'Checks you cannot see also fail. They are about: ' + hidden.join('; ') + '. Fix the general behaviour; do not guess their inputs.' : '',
       rejected && rejected.length ? 'Earlier fix attempts were rejected because ' + rejected.join('; ') + '. Try a different correction.' : '',
-      'Find the cause and fix it. Keep the function name and signature. Do not special-case these inputs: the code will be re-run on other checks you have not seen. Return the complete corrected code in one ```python block.'].filter(Boolean).join('\n\n'),
+      'Find the cause and fix it. Keep the function name and signature. Do not special-case these inputs: the code will be re-run on other checks you have not seen. Never round or truncate results to make a check pass: a difference in the 15th or 16th significant digit is floating-point rounding, not a bug, and rounding to a fixed number of decimals destroys small values. Return the complete corrected code in one ```python block.'].filter(Boolean).join('\n\n'),
     maxTokens: 6000,
   });
 
